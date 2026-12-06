@@ -101,7 +101,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -208,7 +208,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -314,7 +314,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -406,7 +406,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -468,7 +468,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -533,7 +533,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -669,7 +669,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -828,7 +828,7 @@ class EeEpp extends Epp
             }
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -904,7 +904,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -968,7 +968,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1026,7 +1026,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1135,7 +1135,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1271,7 +1271,7 @@ class EeEpp extends Epp
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1369,7 +1369,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1495,7 +1495,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1607,7 +1607,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1664,7 +1664,7 @@ class EeEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 

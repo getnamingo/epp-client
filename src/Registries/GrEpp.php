@@ -142,7 +142,7 @@ class GrEpp extends Epp
             $code = (int)($result->attributes()->code ?? 0);
 
             if ($code >= 2000) {
-                throw new EppException("EPP error {$code}: " . (string)($result->msg ?? ''));
+                throw new EppException("EPP error {$code}: " . (string)($result->msg ?? ''), $code);
             }
         }
 
@@ -267,7 +267,7 @@ class GrEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -377,7 +377,7 @@ class GrEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -535,7 +535,7 @@ class GrEpp extends Epp
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -672,7 +672,7 @@ class GrEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -790,7 +790,7 @@ class GrEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -851,7 +851,7 @@ class GrEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 

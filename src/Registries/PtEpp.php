@@ -146,7 +146,7 @@ class PtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -271,7 +271,7 @@ class PtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -379,7 +379,7 @@ class PtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -551,7 +551,7 @@ class PtEpp extends Epp
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -647,7 +647,7 @@ xsi:schemaLocation="http://eppdev.dns.pt/schemas/ptdomain-1.0 ptdomain-1.0.xsd">
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -769,7 +769,7 @@ xsi:schemaLocation="http://eppdev.dns.pt/schemas/ptdomain-1.0 ptdomain-1.0.xsd">
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -895,7 +895,7 @@ xsi:schemaLocation="http://eppdev.dns.pt/schemas/ptdomain-1.0 ptdomain-1.0.xsd">
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 

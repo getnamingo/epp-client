@@ -142,7 +142,7 @@ class ItEpp extends Epp
             $code = (int)($result->attributes()->code ?? 0);
 
             if ($code >= 2000) {
-                throw new EppException("EPP error {$code}: " . (string)($result->msg ?? ''));
+                throw new EppException("EPP error {$code}: " . (string)($result->msg ?? ''), $code);
             }
         }
 
@@ -358,7 +358,7 @@ class ItEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -484,7 +484,7 @@ class ItEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -597,7 +597,7 @@ class ItEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -742,7 +742,7 @@ class ItEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -909,7 +909,7 @@ class ItEpp extends Epp
             }
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1076,7 +1076,7 @@ class ItEpp extends Epp
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1177,7 +1177,7 @@ class ItEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1336,7 +1336,7 @@ class ItEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 

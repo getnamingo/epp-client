@@ -1,0 +1,80 @@
+<?php
+
+/*
+ * Checks that a failed EPP command reports the registry's result code.
+ *
+ * Run: php tests/error-code.php
+ *
+ * No registry or PHPUnit is needed; a socket pair plays the registry.
+ */
+
+error_reporting(E_ALL);
+libxml_use_internal_errors(true);
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Pinga\\Tembo\\';
+    if (str_starts_with($class, $prefix)) {
+        $file = __DIR__ . '/../src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+        if (is_file($file)) {
+            require $file;
+        }
+    }
+});
+
+use Pinga\Tembo\Epp;
+use Pinga\Tembo\Exception\EppException;
+use Pinga\Tembo\Registries\GenericEpp;
+
+$failures = 0;
+function check(bool $ok, string $name): void
+{
+    global $failures;
+    echo ($ok ? 'PASS' : 'FAIL') . "  {$name}\n";
+    $failures += $ok ? 0 : 1;
+}
+
+function reply(int $code, string $msg): string
+{
+    return '<?xml version="1.0" encoding="UTF-8"?><epp xmlns="urn:ietf:params:xml:ns:epp-1.0"><response>'
+        . '<result code="' . $code . '"><msg>' . $msg . '</msg></result>'
+        . '<trID><clTRID>c</clTRID><svTRID>s</svTRID></trID></response></epp>';
+}
+
+function client(string $xml): GenericEpp
+{
+    static $servers = []; // keep the registry end of each socket open
+    [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+    $servers[] = $server;
+    fwrite($server, pack('N', strlen($xml) + 4) . $xml);
+    $epp = new GenericEpp();
+    foreach (['resource' => $client, 'isLoggedIn' => true] as $name => $value) {
+        $property = new ReflectionProperty(Epp::class, $name);
+        $property->setAccessible(true);
+        $property->setValue($epp, $value);
+    }
+
+    return $epp;
+}
+
+// The exception thrown for a registry error carries the result code.
+try {
+    client(reply(2303, 'Object does not exist'))->writeRequest('<epp/>');
+    check(false, 'writeRequest throws for a result code >= 2000');
+} catch (EppException $e) {
+    check($e->getCode() === 2303, 'EppException carries the registry result code');
+    check($e->getMessage() === 'Object does not exist', 'EppException keeps the registry message');
+}
+
+// The array returned by a command carries it too.
+$result = client(reply(2303, 'Object does not exist'))->hostCreate(['hostname' => 'ns1.example.net', 'ipaddress' => '']);
+check(($result['error'] ?? null) === 'Object does not exist', 'error message is still returned');
+check(($result['code'] ?? null) === 2303, 'error array contains code 2303');
+
+$result = client(reply(2301, 'Domain is not pending transfer'))->domainTransfer(['domainname' => 'example.com', 'op' => 'query']);
+check(($result['code'] ?? null) === 2301, 'domainTransfer error array contains code 2301');
+
+// Failures that are not registry answers have no code.
+$result = client('not xml')->hostCreate(['hostname' => 'ns1.example.net', 'ipaddress' => '']);
+check(isset($result['error']) && !array_key_exists('code', $result), 'a local failure has an error but no code');
+
+exit($failures === 0 ? 0 : 1);
