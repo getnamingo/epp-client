@@ -95,7 +95,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -153,7 +153,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -212,7 +212,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -269,7 +269,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -332,7 +332,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -444,7 +444,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -534,7 +534,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -622,7 +622,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -686,7 +686,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -766,7 +766,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -926,7 +926,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1078,7 +1078,7 @@ class LtEpp extends Epp
             }
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1147,7 +1147,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1287,7 +1287,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1365,7 +1365,7 @@ class LtEpp extends Epp
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1455,7 +1455,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1573,7 +1573,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1688,7 +1688,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1739,7 +1739,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1833,7 +1833,7 @@ class LtEpp extends Epp
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 

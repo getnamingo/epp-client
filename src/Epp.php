@@ -125,6 +125,20 @@ abstract class Epp implements EppRegistryInterface
     }
 
     /**
+     * Fields describing a failed command: the message and, when the registry
+     * answered with an EPP result code, that code (for example 2303).
+     */
+    protected function errorFields(\Throwable $e): array
+    {
+        $fields = ['error' => $e->getMessage()];
+        if ((int) $e->getCode() > 0) {
+            $fields['code'] = (int) $e->getCode();
+        }
+
+        return $fields;
+    }
+
+    /**
      * writeRequest
      */
     public function writeRequest($xml)
@@ -144,7 +158,10 @@ abstract class Epp implements EppRegistryInterface
             throw new EppException('Error parsing the XML response.');
         }
         if (isset($r->response->result) && (int)$r->response->result->attributes()->code >= 2000) {
-            throw new EppException((string)$r->response->result->msg);
+            throw new EppException(
+                (string)$r->response->result->msg,
+                (int)$r->response->result->attributes()->code
+            );
         }
         return $r;
     }
@@ -284,7 +301,7 @@ abstract class Epp implements EppRegistryInterface
             ];
         } catch (\Exception $e) {
             $return = [
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             ];
         }
 
@@ -455,7 +472,7 @@ abstract class Epp implements EppRegistryInterface
             ];
         } catch (\Exception $e) {
             $return = [
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             ];
         }
 
@@ -491,7 +508,7 @@ abstract class Epp implements EppRegistryInterface
             return $r->asXML();
         } catch (\Exception $e) {
             return [
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             ];
         }
     }
@@ -553,7 +570,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -631,7 +648,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -692,7 +709,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -779,7 +796,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -851,7 +868,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -902,7 +919,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -971,7 +988,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1080,7 +1097,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1182,7 +1199,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1277,7 +1294,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1337,7 +1354,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1409,7 +1426,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1461,7 +1478,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1594,7 +1611,7 @@ abstract class Epp implements EppRegistryInterface
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1663,7 +1680,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1731,7 +1748,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -1871,7 +1888,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2019,7 +2036,7 @@ abstract class Epp implements EppRegistryInterface
             }
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2144,7 +2161,7 @@ abstract class Epp implements EppRegistryInterface
             }
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2216,7 +2233,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2283,7 +2300,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2344,7 +2361,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2458,7 +2475,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2594,7 +2611,7 @@ abstract class Epp implements EppRegistryInterface
 
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2703,7 +2720,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2840,7 +2857,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -2965,7 +2982,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3054,7 +3071,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3144,7 +3161,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3197,7 +3214,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3255,7 +3272,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3341,7 +3358,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3393,7 +3410,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3439,7 +3456,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
@@ -3471,7 +3488,7 @@ abstract class Epp implements EppRegistryInterface
             );
         } catch (\Exception $e) {
             $return = array(
-                'error' => $e->getMessage()
+                ...$this->errorFields($e)
             );
         }
 
