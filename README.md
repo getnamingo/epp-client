@@ -189,6 +189,31 @@ Check `examples/Connection.php` for details on how to enable logger. Make sure y
 
 - Alternatively, include the `Connection.php` file in your project and build your custom application using the `EppClient` class and its functions.
 
+### Acknowledging registry fees
+
+For generic EPP commands, include the registry's advertised fee URI in
+`setLoginExtensions()` alongside your other extensions before login. Use
+`urn:ietf:params:xml:ns:epp:fee-1.0` for version `1.0` or
+`urn:ietf:params:xml:ns:fee-0.9` for the default `0.9`.
+
+After checking and approving the registry quote for the same domain, command
+and period, pass the registry amounts without any retail markup.
+
+```php
+$params['feeVersion'] = '1.0'; // Match the domainCheckFee request
+$params['currency'] = $quote['currency'];
+$params['feeAmount'] = $quote['feeAmounts'];
+$result = $epp->domainCreate($params);
+```
+
+`domainCheckFee()` returns all fee lines in `feeAmounts` and retains the first
+in `feeAmount`. Supply a decimal string or a list of decimal strings. Omit
+`feeAmount` for ordinary operations. Do not also supply raw fee XML.
+
+The same parameters work for DNSSEC, claims and sunrise creates, renewals,
+transfer requests and RGP restore requests (using `fee:update`). Registry
+profiles overriding these methods may have their own extension handling.
+
 ## Troubleshooting
 
 ### EPP Server Access
