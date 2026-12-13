@@ -184,6 +184,42 @@ abstract class Epp implements EppRegistryInterface
         return str_replace('<clTRID>', "<extension>\n{$content}\n</extension>\n<clTRID>", $xml);
     }
 
+    private static function feeNamespace($version): string
+    {
+        return match ($version) {
+            '1.0' => 'urn:ietf:params:xml:ns:epp:fee-1.0',
+            '0.9' => 'urn:ietf:params:xml:ns:fee-0.9',
+            default => throw new EppException('Unsupported fee version.'),
+        };
+    }
+
+    private function acknowledgeFee(string $xml, array $params, string $command): string
+    {
+        if (!array_key_exists('feeAmount', $params)) {
+            return $xml;
+        }
+        if ($command === 'transfer' && $params['op'] !== 'request') {
+            throw new EppException('Only transfer requests can acknowledge fees.');
+        }
+        $ns = self::feeNamespace($params['feeVersion'] ?? '0.9');
+        $currency = $params['currency'] ?? null;
+        if (!is_string($currency) || !preg_match('/^[A-Z]{3}$/D', $currency)) {
+            throw new EppException('A three-letter fee currency is required.');
+        }
+        $amounts = is_array($params['feeAmount']) ? $params['feeAmount'] : [$params['feeAmount']];
+        if (!$amounts || !array_is_list($amounts)) {
+            throw new EppException('Expected one or more fee amounts.');
+        }
+        $fee = "<fee:$command xmlns:fee=\"$ns\"><fee:currency>$currency</fee:currency>";
+        foreach ($amounts as $amount) {
+            if (!is_string($amount) || !preg_match('/^[0-9]+(?:[.][0-9]+)?$/D', $amount)) {
+                throw new EppException('Fee amounts must be non-negative decimal strings.');
+            }
+            $fee .= "<fee:fee>$amount</fee:fee>";
+        }
+        return $this->insertExtensions($xml, [$fee . "</fee:$command>"]);
+    }
+
     /**
      * disconnect
      */
@@ -1779,9 +1815,7 @@ abstract class Epp implements EppRegistryInterface
             $from[] = '/{{ years }}/';
             $to[] = htmlspecialchars($params['years']);
 
-            $feeNs = ($params['feeVersion'] ?? '0.9') === '1.0'
-                ? 'urn:ietf:params:xml:ns:epp:fee-1.0'
-                : 'urn:ietf:params:xml:ns:fee-0.9';
+            $feeNs = self::feeNamespace($params['feeVersion'] ?? '0.9');
 
             if ($feeNs === 'urn:ietf:params:xml:ns:epp:fee-1.0') {
                 // RFC 8748 / fee-1.0
@@ -1844,7 +1878,7 @@ abstract class Epp implements EppRegistryInterface
                 $i++;
             }
 
-            $feeAmount = null;
+            $feeAmounts = [];
             $currency  = null;
             $feeClass  = null;
 
@@ -1861,7 +1895,7 @@ abstract class Epp implements EppRegistryInterface
                         $attr = $cmd->attributes();
                         if (!isset($attr['name']) || (string)$attr['name'] !== $params['command']) continue;
 
-                        $feeAmount = (string)($cmd->fee ?? '');
+                        $feeAmounts = array_map('strval', iterator_to_array($cmd->fee, false));
                         break 2;
                     }
                 }
@@ -1871,7 +1905,7 @@ abstract class Epp implements EppRegistryInterface
                 foreach ($feeExt->chkData->cd as $cd) {
                     if ((string)$cd->objID !== $params['domainname']) continue;
 
-                    $feeAmount = (string)($cd->fee ?? '');
+                    $feeAmounts = array_map('strval', iterator_to_array($cd->fee, false));
                     $currency  = (string)($cd->currency ?? '');
                     $feeClass  = (string)($cd->class ?? '');
                     break;
@@ -1882,7 +1916,8 @@ abstract class Epp implements EppRegistryInterface
                 'code' => $code,
                 'msg' => $msg,
                 'domains' => $domains,
-                'feeAmount' => $feeAmount,
+                'feeAmount' => $feeAmounts[0] ?? null,
+                'feeAmounts' => $feeAmounts,
                 'currency' => $currency,
                 'feeClass' => $feeClass
             );
@@ -2585,6 +2620,7 @@ abstract class Epp implements EppRegistryInterface
             </epp>');
             }
             
+            $xml = $this->acknowledgeFee($xml, $params, 'transfer');
             $r = $this->writeRequest($xml);
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
@@ -2703,6 +2739,7 @@ abstract class Epp implements EppRegistryInterface
     <clTRID>{{ clTRID }}</clTRID>
   </command>
 </epp>');
+            $xml = $this->acknowledgeFee($xml, $params, 'create');
             $r = $this->writeRequest($this->insertExtensions($xml, $params['extensions'] ?? []));
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
@@ -2840,6 +2877,7 @@ abstract class Epp implements EppRegistryInterface
     <clTRID>{{ clTRID }}</clTRID>
   </command>
 </epp>');
+            $xml = $this->acknowledgeFee($xml, $params, 'create');
             $r = $this->writeRequest($xml);
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
@@ -2965,6 +3003,7 @@ abstract class Epp implements EppRegistryInterface
     <clTRID>{{ clTRID }}</clTRID>
   </command>
 </epp>');
+            $xml = $this->acknowledgeFee($xml, $params, 'create');
             $r = $this->writeRequest($xml);
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
@@ -3054,6 +3093,7 @@ abstract class Epp implements EppRegistryInterface
     <clTRID>{{ clTRID }}</clTRID>
   </command>
 </epp>');
+            $xml = $this->acknowledgeFee($xml, $params, 'create');
             $r = $this->writeRequest($xml);
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
@@ -3146,6 +3186,7 @@ abstract class Epp implements EppRegistryInterface
     <clTRID>{{ clTRID }}</clTRID>
   </command>
 </epp>');
+            $xml = $this->acknowledgeFee($xml, $params, 'renew');
             $r = $this->writeRequest($xml);
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
@@ -3262,6 +3303,7 @@ abstract class Epp implements EppRegistryInterface
     <clTRID>{{ clTRID }}</clTRID>
   </command>
 </epp>');
+            $xml = $this->acknowledgeFee($xml, $params, 'update');
             $r = $this->writeRequest($xml);
             $code = (int)$r->response->result->attributes()->code;
             $msg = (string)$r->response->result->msg;
