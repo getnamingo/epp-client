@@ -892,7 +892,7 @@ class UaEpp extends Epp
             $from = $to = array();
             $text = '';
             foreach ($params['domains'] as $name) {
-                $text .= '<domain:name>' . $name . '</domain:name>' . "\n";
+                $text .= '<domain:name>' . htmlspecialchars($name) . '</domain:name>' . "\n";
             }
             $from[] = '/{{ names }}/';
             $to[] = $text;

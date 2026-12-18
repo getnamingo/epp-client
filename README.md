@@ -249,6 +249,31 @@ openssl req -new -x509 -key key.pem -out cert.pem -days 365
 
 If the steps above don’t resolve your issue, refer to the EPP Client logs (`/path/to/tembo/log`) to identify the specific problem.
 
+## Running the Tests
+
+The scripts in `tests/` run offline: no registry, PHPUnit or Composer packages are needed. Each prints its checks and exits non-zero on a failure.
+
+```bash
+php tests/commands.php    # every command of every registry backend against a fake registry
+php tests/client.php      # factory, connect, framing, login options, logging, RRIClient
+php tests/transport.php   # split, stalled, truncated and huge frames; escaping
+php tests/error-code.php  # registry result codes in errors
+php tests/fees.php        # fee extension
+```
+
+`tests/commands.php` takes backend class names to run only those, e.g. `php tests/commands.php EuEpp FiEpp`. `composer test` runs all of them.
+
+### Integration tests
+
+`tests/Integration/` runs the client against a real server over TLS: the [riftcell/epp-mock](https://hub.docker.com/r/riftcell/epp-mock) Docker image, a stateful EPP registry and DENIC RRI simulator with fault injection. The tests start one container per scenario, so they need Docker and PHPUnit:
+
+```bash
+composer install
+vendor/bin/phpunit        # or: composer test:integration
+```
+
+They cover the session (TLS with and without a client certificate), the life of contacts, hosts and domains (transfers, poll, DNSSEC, RGP restore), responses and requests larger than one TLS record, injected faults (rejected or hanging logins, slow answers, disconnects, corrupt frames) and the RRI client. Set `EPP_MOCK_IMAGE` to test another image tag. Without Docker the tests are skipped.
+
 ## Benchmarking an EPP Server
 
 To run tests against an EPP server using the Namingo EPP client, follow these steps:
