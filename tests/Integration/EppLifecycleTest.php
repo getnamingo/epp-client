@@ -183,8 +183,9 @@ final class EppLifecycleTest extends IntegrationTestCase
         $this->assertContains('pendingDelete', $epp->domainInfo(['domainname' => 'rgp-test.example'])['status']);
         $this->assertCode(1000, $epp->domainRestore(['domainname' => 'rgp-test.example']), 'restore request');
         $this->assertCode(2304, $epp->domainRestore(['domainname' => 'rgp-test.example']), 'a second request while pendingRestore');
-        // domainReport sends a fixed placeholder report; the mock checks its shape only.
-        $this->assertCode(1000, $epp->domainReport(['domainname' => 'rgp-test.example']), 'restore report');
+        $this->assertCode(1000, $epp->domainReport(['domainname' => 'rgp-test.example', 'preData' => 'rgp-test.example, registrant RGP-REG',
+            'postData' => 'rgp-test.example, registrant RGP-REG', 'delTime' => new \DateTimeImmutable('-1 hour'), 'resTime' => new \DateTimeImmutable(),
+            'resReason' => 'Deleted by mistake.', 'other' => false]), 'restore report with real data');
         $this->assertNotContains('pendingDelete', $epp->domainInfo(['domainname' => 'rgp-test.example'])['status']);
     }
 
@@ -240,6 +241,43 @@ final class EppLifecycleTest extends IntegrationTestCase
         $this->assertSame(['192.0.2.10'], $epp->hostInfo(['hostname' => 'ns1.glue-test.example'])['addr']);
         $this->assertCode(1000, $epp->hostUpdate(['hostname' => 'ns1.glue-test.example', 'currentipaddress' => '192.0.2.10', 'newipaddress' => '2001:db8::10']));
         $this->assertSame(['2001:db8::10'], $epp->hostInfo(['hostname' => 'ns1.glue-test.example'])['addr']);
+    }
+
+    public function testRegistryReasonIsPassedOn(): void
+    {
+        $epp = $this->client(self::$server);
+        $this->assertCode(1000, $epp->contactCreate($this->contact('WHY-REG')));
+        $this->assertCode(1000, $epp->hostCreate(['hostname' => 'ns1.why-host.net', 'ipaddress' => '']));
+        $result = $epp->domainCreate(['domainname' => 'why-test.example', 'period' => 1, 'registrant' => 'WHY-REG',
+            'contacts' => [], 'nss' => ['ns1.why-host.net'], 'authInfoPw' => 'D0main-Pw!']);
+        $this->assertCode(2306, $result);
+        $this->assertSame('a domain needs 0 or 2 to 13 nameservers', $result['reason'] ?? null);
+    }
+
+    public function testValuesWithDollarAndBackslashReachTheRegistryIntact(): void
+    {
+        $epp = $this->client(self::$server);
+        $this->assertCode(1000, $epp->contactCreate($this->contact('DLR-REG')));
+        $password = 'Pa$1w\\0rd${0}';
+        $this->assertCode(1000, $epp->domainCreate(['domainname' => 'dollar-test.example', 'period' => 1, 'registrant' => 'DLR-REG',
+            'contacts' => [], 'authInfoPw' => $password]));
+        $this->assertSame($password, $epp->domainInfo(['domainname' => 'dollar-test.example'])['authInfo'],
+            'the registry stores the authInfo the caller set');
+        $this->assertCode(1000, $epp->contactUpdate(['firstname' => 'Jo$1'] + $this->contact('DLR-REG')));
+        $this->assertSame('Jo$1 Doe', $epp->contactInfo(['contact' => 'DLR-REG'])['name'] ?? null);
+    }
+
+    public function testUnchangedNameserversSendNothing(): void
+    {
+        $epp = $this->client(self::$server);
+        $this->assertCode(1000, $epp->contactCreate($this->contact('SAME-REG')));
+        foreach (['ns1.same-host.net', 'ns2.same-host.net'] as $host) {
+            $this->assertCode(1000, $epp->hostCreate(['hostname' => $host, 'ipaddress' => '']));
+        }
+        $this->assertCode(1000, $epp->domainCreate(['domainname' => 'same-ns.example', 'period' => 1, 'registrant' => 'SAME-REG',
+            'contacts' => [], 'nss' => ['ns1.same-host.net', 'ns2.same-host.net'], 'authInfoPw' => 'D0main-Pw!']));
+        $result = $epp->domainUpdateNS(['domainname' => 'same-ns.example', 'ns1' => 'ns2.same-host.net', 'ns2' => 'ns1.same-host.net']);
+        $this->assertSame(['code' => 1000, 'msg' => 'Nameservers unchanged; nothing sent.'], $result);
     }
 
     public function testPollQueueFromTheRegistry(): void

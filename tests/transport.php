@@ -7,8 +7,9 @@
  *
  * Run: php tests/transport.php
  *
- * No registry or PHPUnit is needed. Checks marked XFAIL document a known bug
- * that is not fixed yet; they do not fail the run, and report XPASS once it is.
+ * No registry or PHPUnit is needed. A check marked as a known bug (XFAIL)
+ * documents a bug that is not fixed yet: it does not fail the run, and
+ * reports XPASS once the bug is fixed.
  */
 
 error_reporting(E_ALL);
@@ -322,13 +323,13 @@ check($sent !== false && count($sent->command->check->children('urn:ietf:params:
 $epp = client(FakeRegistryStream::open());
 $epp->domainCreate(['domainname' => 'e.example', 'period' => 1, 'registrant' => 'C-1', 'contacts' => [], 'authInfoPw' => 'Pa$1w\\0rd']);
 check(str_contains(FakeRegistryStream::$requests[0], 'Pa$1w\\0rd'),
-    'domainCreate sends an authInfo containing "$1" and "\\0" unchanged (preg_replace treats them as backreferences)', true);
+    'domainCreate sends an authInfo containing "$1" and "\\0" unchanged');
 
 $epp = client(FakeRegistryStream::open());
 $epp->contactCreate(['id' => 'C-1', 'type' => 'int', 'firstname' => 'Jo$1', 'lastname' => 'Doe', 'companyname' => '',
     'address1' => '1 St', 'address2' => '', 'city' => 'Town', 'state' => '', 'postcode' => '1', 'country' => 'FI',
     'fullphonenumber' => '+1.1', 'email' => 'jo@example.test', 'authInfoPw' => 'pw']);
-check(str_contains(FakeRegistryStream::$requests[0], 'Jo$1 Doe'), 'contactCreate sends a name containing "$1" unchanged', true);
+check(str_contains(FakeRegistryStream::$requests[0], 'Jo$1 Doe'), 'contactCreate sends a name containing "$1" unchanged');
 
 $epp = client(FakeRegistryStream::open());
 $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns9.example.test']]);
@@ -336,8 +337,81 @@ check(str_starts_with($result['error'] ?? '', 'No nameservers given') && count(F
     'domainUpdateNS without ns1, ns2, ... refuses instead of removing every nameserver');
 $epp = client(FakeRegistryStream::open());
 $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'ns1' => 'ns1.example.test', 'ns2' => 'ns2.example.test']);
-check(isset($result['code']) || isset($result['error']),
-    'domainUpdateNS with the current nameservers says what happened (it returns an empty array)', true);
+check(($result['code'] ?? null) === 1000 && $result['msg'] === 'Nameservers unchanged; nothing sent.' && count(FakeRegistryStream::$requests) === 1,
+    'domainUpdateNS with the current nameservers returns 1000 and sends no update');
+
+// Values are inserted literally in every backend: no backreferences, and a
+// value that looks like a placeholder is not filled in.
+$tricky = 'Pa$1w\\0r${0}d{{ clTRID }}';
+foreach (['GenericEpp', 'EuEpp', 'FiEpp', 'FredEpp', 'IsEpp', 'NoEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
+    $class = "Pinga\\Tembo\\Registries\\{$short}";
+    $epp = new $class();
+    foreach (['resource' => FakeRegistryStream::open(), 'isLoggedIn' => true, 'prefix' => 'test'] as $name => $value) {
+        (new ReflectionProperty($epp, $name))->setValue($epp, $value);
+    }
+    $epp->domainInfo(['domainname' => 'example.test', 'authInfoPw' => $tricky]);
+    $sent = FakeRegistryStream::$requests[0] ?? '';
+    check(str_contains($sent, $tricky) && substr_count($sent, 'test-domain-info-') === 1, "{$short}::domainInfo sends an authInfo with \$1, \\0, \${0} and {{ clTRID }} as given");
+}
+
+// domainUpdateNS without nsN keys refuses in every backend that takes them.
+foreach (['FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
+    $class = "Pinga\\Tembo\\Registries\\{$short}";
+    $epp = new $class();
+    foreach (['resource' => FakeRegistryStream::open(), 'isLoggedIn' => true, 'prefix' => 'test'] as $name => $value) {
+        (new ReflectionProperty($epp, $name))->setValue($epp, $value);
+    }
+    if ($short === 'PlEpp') { // cURL transport: refuse before any request is attempted
+        (new ReflectionProperty($epp, 'ch'))->setValue($epp, null);
+    }
+    $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns9.example.test']]);
+    check(str_starts_with($result['error'] ?? '', 'No nameservers given') && FakeRegistryStream::$requests === [],
+        "{$short}::domainUpdateNS without ns1, ns2, ... refuses");
+}
+
+// --- Restore report ------------------------------------------------------------
+
+$report = static function (array $params): string {
+    $epp = client(FakeRegistryStream::open());
+    $result = $epp->domainReport(['domainname' => 'example.test'] + $params);
+    if (isset($result['error'])) {
+        return 'error: ' . $result['error'];
+    }
+    return FakeRegistryStream::$requests[0];
+};
+$sent = $report([]);
+check(str_contains($sent, '<rgp:delTime>2019-10-10T22:00:00.0Z</rgp:delTime>') && substr_count($sent, '<rgp:statement>') === 2,
+    'domainReport without data sends the same placeholder report as before');
+$sent = $report(['preData' => 'ns1 & ns2 <old>', 'postData' => 'restored', 'delTime' => new DateTimeImmutable('2026-03-01 12:00', new DateTimeZone('Europe/Vienna')),
+    'resTime' => '2026-03-05T09:00:00Z', 'resReason' => 'Registrant asked', 'statements' => ['S one.', 'S two.'], 'other' => false]);
+$doc = simplexml_load_string($sent);
+$r = $doc ? $doc->command->extension->children('urn:ietf:params:xml:ns:rgp-1.0')->update->restore->report : null;
+check($r !== null && (string) $r->preData === 'ns1 & ns2 <old>' && (string) $r->postData === 'restored'
+    && (string) $r->delTime === '2026-03-01T11:00:00Z' && (string) $r->resTime === '2026-03-05T09:00:00Z'
+    && (string) $r->resReason === 'Registrant asked' && (string) $r->statement[0] === 'S one.' && (string) $r->statement[1] === 'S two.'
+    && !isset($r->other), 'domainReport sends the data given (escaped, dates in UTC, <rgp:other> left out on false)');
+check($report(['statements' => ['only one']]) === 'error: A restore report needs exactly two statements.', 'domainReport refuses a report without two statements');
+
+// --- The registry's explanation --------------------------------------------------
+
+$answer = '<?xml version="1.0" encoding="UTF-8"?><epp xmlns="urn:ietf:params:xml:ns:epp-1.0"><response><result code="2306">'
+    . '<msg>Parameter value policy error</msg>'
+    . '<extValue><value><domain:ns xmlns:domain="urn:ietf:params:xml:ns:domain-1.0"/></value><reason>a domain needs 0 or 2 to 13 nameservers</reason></extValue>'
+    . '<extValue><value>x</value><reason>second reason</reason></extValue>'
+    . '</result><trID><svTRID>s</svTRID></trID></response></epp>';
+$result = client(ScriptedStream::open(eppFrame($answer)))->domainInfo(['domainname' => 'a.example']);
+check(($result['code'] ?? null) === 2306 && ($result['reason'] ?? null) === 'a domain needs 0 or 2 to 13 nameservers; second reason',
+    'an error result carries the registry\'s <extValue><reason> texts');
+$result = client(ScriptedStream::open(eppFrame(fakeResult(2303, 'Object does not exist'))))->domainInfo(['domainname' => 'a.example']);
+check(($result['code'] ?? null) === 2303 && !array_key_exists('reason', $result), 'an error without <extValue> has no reason field');
+
+// --- Read timeout -----------------------------------------------------------------
+
+[$conn, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+stream_set_timeout($conn, 1);
+$start = microtime(true);
+$result = client($conn)->domainInfo(['domainname' => 'a.example']);
+check(($result['error'] ?? '') === 'Timed out waiting for a response.' && microtime(true) - $start < 5, 'a registry that never answers times out with a clear message');
 
 $epp = new NoEpp();
 foreach (['resource' => FakeRegistryStream::open(), 'isLoggedIn' => true, 'prefix' => 'test'] as $name => $value) {

@@ -21,4 +21,34 @@ namespace Pinga\Tembo\Exception;
 
 class EppException extends \Exception
 {
+    /** The registry's explanation (<extValue><reason>), if it gave one. */
+    protected string $reason = '';
+
+    public function getReason(): string
+    {
+        return $this->reason;
+    }
+
+    public function withReason(string $reason): static
+    {
+        $this->reason = $reason;
+
+        return $this;
+    }
+
+    /**
+     * The <extValue><reason> texts of an EPP result, joined with "; ".
+     */
+    public static function reasonOf(?\SimpleXMLElement $result): string
+    {
+        $reasons = [];
+        foreach ($result->extValue ?? [] as $extValue) {
+            $reason = trim((string)$extValue->reason);
+            if ($reason !== '') {
+                $reasons[] = $reason;
+            }
+        }
+
+        return implode('; ', $reasons);
+    }
 }
