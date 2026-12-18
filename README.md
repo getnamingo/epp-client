@@ -214,6 +214,42 @@ The same parameters work for DNSSEC, claims and sunrise creates, renewals,
 transfer requests and RGP restore requests (using `fee:update`). Registry
 profiles overriding these methods may have their own extension handling.
 
+### Errors
+
+A failed command returns `error` (the message). When the registry answered,
+it also returns `code` (the EPP result code, e.g. `2306`) and, if the registry
+explained it in `<extValue>`, `reason`:
+
+```php
+$result = $epp->domainCreate($params);
+if (isset($result['error'])) {
+    // e.g. "Parameter value policy error" (2306): "a domain needs 0 or 2 to 13 nameservers"
+    echo "{$result['error']} ({$result['code']}): {$result['reason']}";
+}
+```
+
+### Timeouts
+
+`timeout` in the connection parameters limits connecting. Add `read_timeout`
+(seconds) to limit the wait for each response; without it, PHP's
+`default_socket_timeout` (60 s by default) applies. A registry that does not
+answer in time gives the error `Timed out waiting for a response.`
+
+### Nameserver updates
+
+`domainUpdateNS()` takes the new set as `ns1`, `ns2`, ... and sends only the
+difference. Without any `nsN` key it refuses (it would otherwise remove every
+nameserver), and when nothing changes it sends nothing and returns code 1000
+with `msg` `Nameservers unchanged; nothing sent.`
+
+### Restore reports (RGP)
+
+`domainReport()` takes the report data: `preData`, `postData`, `delTime` and
+`resTime` (RFC 3339 strings or `DateTimeInterface`), `resReason`, `statements`
+(the two statements) and `other` (`false` leaves it out). Keys not given still
+fall back to the old placeholder text, which a real registry should not
+receive: pass the real data.
+
 ## Troubleshooting
 
 ### EPP Server Access
@@ -248,6 +284,31 @@ openssl req -new -x509 -key key.pem -out cert.pem -days 365
 ### Need More Help?
 
 If the steps above don’t resolve your issue, refer to the EPP Client logs (`/path/to/tembo/log`) to identify the specific problem.
+
+## Running the Tests
+
+The scripts in `tests/` run offline: no registry, PHPUnit or Composer packages are needed. Each prints its checks and exits non-zero on a failure.
+
+```bash
+php tests/commands.php    # every command of every registry backend against a fake registry
+php tests/client.php      # factory, connect, framing, login options, logging, RRIClient
+php tests/transport.php   # split, stalled, truncated and huge frames; escaping
+php tests/error-code.php  # registry result codes in errors
+php tests/fees.php        # fee extension
+```
+
+`tests/commands.php` takes backend class names to run only those, e.g. `php tests/commands.php EuEpp FiEpp`. `composer test` runs all of them.
+
+### Integration tests
+
+`tests/Integration/` runs the client against a real server over TLS: the [riftcell/epp-mock](https://hub.docker.com/r/riftcell/epp-mock) Docker image, a stateful EPP registry and DENIC RRI simulator with fault injection. The tests start one container per scenario, so they need Docker and PHPUnit:
+
+```bash
+composer install
+vendor/bin/phpunit        # or: composer test:integration
+```
+
+They cover the session (TLS with and without a client certificate), the life of contacts, hosts and domains (transfers, poll, DNSSEC, RGP restore), responses and requests larger than one TLS record, injected faults (rejected or hanging logins, slow answers, disconnects, corrupt frames) and the RRI client. Set `EPP_MOCK_IMAGE` to test another image tag. Without Docker the tests are skipped.
 
 ## Benchmarking an EPP Server
 
