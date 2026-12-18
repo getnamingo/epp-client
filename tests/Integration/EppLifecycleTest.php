@@ -188,14 +188,46 @@ final class EppLifecycleTest extends IntegrationTestCase
         $this->assertNotContains('pendingDelete', $epp->domainInfo(['domainname' => 'rgp-test.example'])['status']);
     }
 
-    public function testContactTransfer(): void
+    public function testContactTransferIsUnimplementedByDefault(): void
     {
         $owner = $this->client(self::$server, 'registrar-c');
+        $this->assertCode(1000, $owner->contactCreate($this->contact('CT-OFF')));
+        // Without --contact-transfer the mock answers 2101; the client passes it on.
+        $this->assertCode(2101, $this->client(self::$server, 'registrar-d')
+            ->contactTransfer(['contactid' => 'CT-OFF', 'op' => 'request', 'authInfoPw' => 'C0ntact-Pw!']));
+    }
+
+    public function testContactTransfer(): void
+    {
+        $server = MockServer::epp($this, ['--contact-transfer', '--transfer-window=0']);
+        $owner = $this->client($server, 'registrar-c');
+        $gaining = $this->client($server, 'registrar-d');
         $this->assertCode(1000, $owner->contactCreate($this->contact('CT-1')));
-        $gaining = $this->client(self::$server, 'registrar-d');
-        // The mock does not implement contact transfer: the client passes the registry's 2101 on.
-        $this->assertCode(2101, $gaining->contactTransfer(['contactid' => 'CT-1', 'op' => 'request', 'authInfoPw' => 'C0ntact-Pw!']));
-        $this->assertCode(2101, $gaining->contactTransfer(['contactid' => 'CT-1', 'op' => 'query', 'authInfoPw' => 'C0ntact-Pw!']));
+        $transfer = static fn (string $op, $epp): array => $epp->contactTransfer(['contactid' => 'CT-1', 'op' => $op, 'authInfoPw' => 'C0ntact-Pw!']);
+
+        $this->assertCode(2202, $gaining->contactTransfer(['contactid' => 'CT-1', 'op' => 'request', 'authInfoPw' => 'wrong']),
+            'request with a wrong authInfo');
+        $request = $transfer('request', $gaining);
+        $this->assertCode(1001, $request);
+        $this->assertSame('pending', $request['trStatus']);
+        $this->assertSame('registrar-d', $request['reID']);
+        $this->assertCode(2300, $transfer('request', $gaining), 'a second request while pending');
+        $query = $transfer('query', $gaining);
+        $this->assertCode(1000, $query);
+        $this->assertSame('pending', $query['trStatus']);
+
+        $this->assertSame('clientRejected', $transfer('reject', $owner)['trStatus'] ?? null);
+        $this->assertCode(1001, $transfer('request', $gaining));
+        $this->assertSame('clientCancelled', $transfer('cancel', $gaining)['trStatus'] ?? null);
+        $this->assertCode(1001, $transfer('request', $gaining));
+        $this->assertCode(2201, $transfer('approve', $gaining), 'only the sponsor approves');
+        $approve = $transfer('approve', $owner);
+        $this->assertCode(1000, $approve);
+        $this->assertSame('clientApproved', $approve['trStatus']);
+
+        $info = $gaining->contactInfo(['contact' => 'CT-1']);
+        $this->assertSame('registrar-d', $info['clID'] ?? null, json_encode($info));
+        $this->assertCode(2301, $transfer('cancel', $gaining), 'nothing is pending any more');
     }
 
     public function testHostAddressUpdate(): void
