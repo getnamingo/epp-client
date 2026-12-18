@@ -227,6 +227,11 @@ class FakeRegistryStream
     {
         return false;
     }
+
+    public function stream_stat(): array
+    {
+        return [];
+    }
 }
 
 // Run by "php -S": the HTTP transport of the cURL registries. The test sets

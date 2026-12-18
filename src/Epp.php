@@ -36,6 +36,12 @@ abstract class Epp implements EppRegistryInterface
     protected bool $loggingEnabled = true;
 
     /**
+     * Largest response frame accepted, in bytes. A larger length header
+     * means a corrupt or out-of-sync stream.
+     */
+    protected int $maxResponseLength = 16 * 1024 * 1024;
+
+    /**
      * Default login objects.
      * Can be overridden via setLoginObjects()
      */
@@ -86,21 +92,27 @@ abstract class Epp implements EppRegistryInterface
             'ssl' => array(
             'verify_peer' => (bool)$params['verify_peer'],
             'verify_peer_name' => (bool)$params['verify_peer_name'],
-            'cafile' => (string)$params['cafile'],
-            'local_cert' => (string)$params['local_cert'],
-            'local_pk' => (string)$params['local_pk'],
-            'passphrase' => (string)$params['passphrase'],
             'allow_self_signed' => (bool)$params['allow_self_signed'],
             'min_tls_version' => $tls
             )
         );
+        // An empty file name is an error to OpenSSL: only pass the files given,
+        // so that servers that need no client certificate can be reached.
+        foreach (['cafile', 'local_cert', 'local_pk', 'passphrase'] as $option) {
+            if ((string)($params[$option] ?? '') !== '') {
+                $opts['ssl'][$option] = (string)$params[$option];
+            }
+        }
         if ($bind) {
             $opts['socket'] = array('bindto' => $bindip);
         }
         $context = stream_context_create($opts);
-        $this->resource = stream_socket_client("tls://{$host}:{$port}", $errno, $errmsg, $timeout, STREAM_CLIENT_CONNECT, $context);
+        error_clear_last();
+        $this->resource = @stream_socket_client("tls://{$host}:{$port}", $errno, $errmsg, $timeout, STREAM_CLIENT_CONNECT, $context);
         if (!$this->resource) {
-            throw new EppException("Cannot connect to server '{$host}': {$errmsg}");
+            // TLS failures leave $errmsg empty; the reason is in the PHP warning.
+            $reason = $errmsg !== '' ? $errmsg : (error_get_last()['message'] ?? 'unknown error');
+            throw new EppException("Cannot connect to server '{$host}': {$reason}");
         }
 
         return $this->readResponse();
@@ -118,8 +130,17 @@ abstract class Epp implements EppRegistryInterface
         if (strlen($hdr) < 4) {
             throw new EppException('Failed to read header from the connection.');
         }
-        $unpacked = unpack('N', $hdr);
-        $xml = fread($this->resource, ($unpacked[1] - 4));
+        $length = unpack('N', $hdr)[1];
+        if ($length <= 4 || $length > $this->maxResponseLength) {
+            throw new EppException("Invalid response length {$length}.");
+        }
+        // One fread() returns at most one TLS record (about 8 KB): read until
+        // the whole frame is in, or the next response would start mid-frame.
+        $xml = stream_get_contents($this->resource, $length - 4);
+        if ($xml === false || strlen($xml) !== $length - 4) {
+            $got = $xml === false ? 0 : strlen($xml);
+            throw new EppException('Connection closed or timed out after ' . $got . ' of ' . ($length - 4) . ' response bytes.');
+        }
         $xml = preg_replace('/></', ">\n<", $xml);
         $this->_response_log($xml);
         return $xml;
@@ -145,16 +166,26 @@ abstract class Epp implements EppRegistryInterface
     public function writeRequest($xml)
     {
         $this->_request_log($xml);
-        if (fwrite($this->resource, pack('N', (strlen($xml) + 4)) . $xml) === false) {
-            throw new EppException('Error writing to the connection.');
+        $frame = pack('N', (strlen($xml) + 4)) . $xml;
+        for ($written = 0; $written < strlen($frame); $written += $n) {
+            error_clear_last();
+            $n = @fwrite($this->resource, substr($frame, $written));
+            if ($n === false || $n === 0) {
+                $reason = error_get_last()['message'] ?? '';
+                throw new EppException('Error writing to the connection.' . ($n === false && $reason !== '' ? ' ' . $reason : ''));
+            }
         }
         $responseXml = $this->readResponse();
+        // Collect libxml errors instead of printing a warning per bad answer.
+        $internalErrors = libxml_use_internal_errors(true);
         // Try to load the XML without namespace first
         $r = simplexml_load_string($responseXml);
         if ($r === false || !isset($r->response)) {
             // If loading without namespace fails, try loading with the epp namespace
             $r = simplexml_load_string($responseXml, null, 0, 'epp', true);
         }
+        libxml_clear_errors();
+        libxml_use_internal_errors($internalErrors);
         if ($r === false) {
             throw new EppException('Error parsing the XML response.');
         }
@@ -1672,7 +1703,7 @@ abstract class Epp implements EppRegistryInterface
             $from = $to = array();
             $text = '';
             foreach ($params['domains'] as $name) {
-                $text .= '<domain:name>' . $name . '</domain:name>' . "\n";
+                $text .= '<domain:name>' . htmlspecialchars($name) . '</domain:name>' . "\n";
             }
             $from[] = '/{{ names }}/';
             $to[] = $text;
@@ -2094,6 +2125,10 @@ abstract class Epp implements EppRegistryInterface
         $return = array();
         try {
             $from = $to = array();
+            // Without nsN keys every current nameserver would be removed.
+            if (!preg_grep('/^ns\d+$/i', array_keys(array_filter($params)))) {
+                throw new EppException('No nameservers given: pass them as ns1, ns2, ... (an empty list would remove them all).');
+            }
             $from[] = '/{{ name }}/';
             $to[] = htmlspecialchars($params['domainname']);
             $from[] = '/{{ clTRID }}/';

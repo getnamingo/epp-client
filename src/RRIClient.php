@@ -32,38 +32,51 @@ class RRIClient extends Epp
         $port = (int)$params['port'];
         $timeout = (int)$params['timeout'];
 
-        $this->resource = stream_socket_client("ssl://{$host}:{$port}", $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT);
+        error_clear_last();
+        $this->resource = @stream_socket_client("ssl://{$host}:{$port}", $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT);
 
         if (!$this->resource) {
-            throw new EppException("Cannot connect to server '{$host}': {$errmsg}");
+            // TLS failures leave $errstr empty; the reason is in the PHP warning.
+            $reason = $errstr !== '' ? $errstr : (error_get_last()['message'] ?? 'unknown error');
+            throw new EppException("Cannot connect to server '{$host}': {$reason}");
         }
 
         return $this->resource;
     }
 
     /**
+     * Largest answer accepted, in bytes.
+     */
+    protected int $maxAnswerLength = 16 * 1024 * 1024;
+
+    /**
      * RRI_SendAndRead
+     *
+     * Sends an order and returns the answer, or false when the connection
+     * fails, closes or times out before the whole answer has arrived.
      */
     public function RRI_SendAndRead($conn, $order)
     {
-        $len = strlen($order);
-        $nlen = pack("N", $len); // Convert Bytes of len to Network-Byte-Order
-        $bytes_send = fwrite($conn, $nlen . $order, $len + 4);  // send length of order and order
-        if ($bytes_send === false) {
+        $frame = pack("N", strlen($order)) . $order; // length of order (network byte order), then the order
+        for ($written = 0; $written < strlen($frame); $written += $n) {
+            $n = fwrite($conn, substr($frame, $written));
+            if ($n === false || $n === 0) {
+                return false;
+            }
+        }
+        $nlen = stream_get_contents($conn, 4); // 4-byte length of answer
+        if ($nlen === false || strlen($nlen) !== 4) {
             return false;
         }
-        $nlen = fread($conn, 4); // read 4-Byte length of answer
-        $bytes = unpack("N", $nlen); // convert bytes to local order
-        $rest = $bytes[1];
-        $answer = "";
-        while ($rest) {
-            $a = fread($conn, $rest); // read answer
-            $answer .= $a;
-            $gelesen = strlen($a);
-            $rest -= $gelesen;
-            if (feof($conn)) {
-                break;
-            }
+        $length = unpack("N", $nlen)[1];
+        if ($length > $this->maxAnswerLength) {
+            return false;
+        }
+        // stream_get_contents() reads until it has $length bytes, the
+        // connection closes or the stream timeout expires.
+        $answer = $length === 0 ? '' : stream_get_contents($conn, $length);
+        if ($answer === false || strlen($answer) !== $length) {
+            return false;
         }
         return $answer;
     }

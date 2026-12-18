@@ -22,5 +22,27 @@
             "Pinga\\Tembo\\": "src/",
             "Pinga\\Tembo\\Exception\\": "src/Exception/"
         }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Pinga\\Tembo\\Tests\\Integration\\": "tests/Integration/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "php tests/commands.php",
+            "php tests/client.php",
+            "php tests/transport.php",
+            "php tests/error-code.php",
+            "php tests/fees.php"
+        ],
+        "test:integration": "phpunit"
+    },
+    "scripts-descriptions": {
+        "test": "Offline tests, no registry or Docker needed",
+        "test:integration": "Integration tests against riftcell/epp-mock (needs Docker)"
     }
 }
