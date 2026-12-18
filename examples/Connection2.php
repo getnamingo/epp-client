@@ -75,6 +75,7 @@ function connectEpp2(?string $registry = null) {
 
         // Connection settings
         'timeout' => 30,
+        'read_timeout' => 60, // optional: seconds to wait for each response
         'tls'     => '1.2', // Change to '1.3' if required by the registry
 
         // Optional local bind (usually not required)

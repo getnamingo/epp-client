@@ -214,6 +214,42 @@ The same parameters work for DNSSEC, claims and sunrise creates, renewals,
 transfer requests and RGP restore requests (using `fee:update`). Registry
 profiles overriding these methods may have their own extension handling.
 
+### Errors
+
+A failed command returns `error` (the message). When the registry answered,
+it also returns `code` (the EPP result code, e.g. `2306`) and, if the registry
+explained it in `<extValue>`, `reason`:
+
+```php
+$result = $epp->domainCreate($params);
+if (isset($result['error'])) {
+    // e.g. "Parameter value policy error" (2306): "a domain needs 0 or 2 to 13 nameservers"
+    echo "{$result['error']} ({$result['code']}): {$result['reason']}";
+}
+```
+
+### Timeouts
+
+`timeout` in the connection parameters limits connecting. Add `read_timeout`
+(seconds) to limit the wait for each response; without it, PHP's
+`default_socket_timeout` (60 s by default) applies. A registry that does not
+answer in time gives the error `Timed out waiting for a response.`
+
+### Nameserver updates
+
+`domainUpdateNS()` takes the new set as `ns1`, `ns2`, ... and sends only the
+difference. Without any `nsN` key it refuses (it would otherwise remove every
+nameserver), and when nothing changes it sends nothing and returns code 1000
+with `msg` `Nameservers unchanged; nothing sent.`
+
+### Restore reports (RGP)
+
+`domainReport()` takes the report data: `preData`, `postData`, `delTime` and
+`resTime` (RFC 3339 strings or `DateTimeInterface`), `resReason`, `statements`
+(the two statements) and `other` (`false` leaves it out). Keys not given still
+fall back to the old placeholder text, which a real registry should not
+receive: pass the real data.
+
 ## Troubleshooting
 
 ### EPP Server Access
