@@ -78,6 +78,20 @@ final class EppFaultTest extends IntegrationTestCase
         $this->assertLessThan(10, $elapsed, 'gives up at default_socket_timeout');
     }
 
+    public function testReadTimeoutOption(): void
+    {
+        ini_set('default_socket_timeout', '60');
+        $server = $this->mock(['--login-mode=hang']);
+        $epp = new GenericEpp();
+        $epp->connect($server->eppParams(['read_timeout' => 2]));
+        $result = null;
+        $elapsed = $this->seconds(function () use ($epp, &$result): void {
+            $result = $epp->login(['clID' => 'registrar-a', 'pw' => 'password']);
+        });
+        $this->assertSame('Timed out waiting for a response.', $result['error'] ?? null);
+        $this->assertLessThan(6, $elapsed, 'read_timeout applies, not the 60 s default_socket_timeout');
+    }
+
     public function testSlowGreetingTimesOut(): void
     {
         $server = $this->mock(['--connect-delay=8s']);
