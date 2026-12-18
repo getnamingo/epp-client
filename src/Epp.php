@@ -22,6 +22,7 @@ namespace Pinga\Tembo;
 use Pinga\Tembo\Exception\EppException;
 use Pinga\Tembo\Exception\EppNotConnectedException;
 use Pinga\Tembo\Internal\NullLogger;
+use Psr\Log\LoggerInterface;
 
 abstract class Epp implements EppRegistryInterface
 {
