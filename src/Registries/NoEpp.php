@@ -268,6 +268,9 @@ class NoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-contact-create-' . $microtime);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
+            if (!in_array($params['no_contype'] ?? null, ['organization', 'role'], true)) {
+                throw new EppException("no_contype must be 'organization' or 'role'.");
+            }
             if (!empty($params['no_contype'])) {
                 if ($params['no_contype'] === 'organization') {
                     $xml = preg_replace($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
