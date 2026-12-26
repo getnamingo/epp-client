@@ -21,4 +21,6 @@ namespace Pinga\Tembo\Exception;
 
 class EppException extends \Exception
 {
+    /** Safe summary of EPP extValue reasons, never the raw registry text. */
+    public ?string $reason = null;
 }
