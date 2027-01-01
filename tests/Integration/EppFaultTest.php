@@ -133,6 +133,7 @@ final class EppFaultTest extends IntegrationTestCase
         foreach ($failed as $r) {
             $this->assertArrayNotHasKey('code', $r);
         }
+        $this->assertCode(2002, $epp->domainCheck(['domains' => ['more.example']]), 'further commands are refused locally after a broken stream');
     }
 
     public function testLengthHeaderLongerThanTheFrame(): void
