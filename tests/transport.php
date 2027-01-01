@@ -400,8 +400,8 @@ $answer = '<?xml version="1.0" encoding="UTF-8"?><epp xmlns="urn:ietf:params:xml
     . '<extValue><value>x</value><reason>second reason</reason></extValue>'
     . '</result><trID><svTRID>s</svTRID></trID></response></epp>';
 $result = client(ScriptedStream::open(eppFrame($answer)))->domainInfo(['domainname' => 'a.example']);
-check(($result['code'] ?? null) === 2306 && ($result['reason'] ?? null) === 'a domain needs 0 or 2 to 13 nameservers; second reason',
-    'an error result carries the registry\'s <extValue><reason> texts');
+check(($result['code'] ?? null) === 2306 && ($result['reason'] ?? null) === 'Registry supplied additional validation details.',
+    'an error result carries a safe summary of the registry reasons');
 $result = client(ScriptedStream::open(eppFrame(fakeResult(2303, 'Object does not exist'))))->domainInfo(['domainname' => 'a.example']);
 check(($result['code'] ?? null) === 2303 && !array_key_exists('reason', $result), 'an error without <extValue> has no reason field');
 
