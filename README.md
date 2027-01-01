@@ -189,6 +189,15 @@ Check `examples/Connection.php` for details on how to enable logger. Make sure y
 
 - Alternatively, include the `Connection.php` file in your project and build your custom application using the `EppClient` class and its functions.
 
+### Extended EPP errors
+
+Since v1.1.27, failed commands using the shared error handler can return an optional
+`reason` alongside `code` and `error`. Direct callers of `writeRequest()` can read
+`EppException::$reason`. This is a fixed diagnostic summary of nonempty
+`extValue/reason` entries. Unknown reasons get a generic summary. Tembo withholds
+response XML containing `extValue` from its built-in loggers. The original registry
+message in `error` remains unfiltered and may contain sensitive data.
+
 ### Acknowledging registry fees
 
 For generic EPP commands, include the registry's advertised fee URI in

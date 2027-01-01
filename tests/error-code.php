@@ -77,4 +77,39 @@ check(($result['code'] ?? null) === 2301, 'domainTransfer error array contains c
 $result = client('not xml')->hostCreate(['hostname' => 'ns1.example.net', 'ipaddress' => '']);
 check(isset($result['error']) && !array_key_exists('code', $result), 'a local failure has an error but no code');
 
+// Identity Digital can echo the password in an XML schema error.
+$detail = '<extValue><value><undef/></value><reason>The pw element value '
+    . 'SECRET&amp;123 is invalid for pwType. The actual length is greater than the MaxLength value.'
+    . '</reason></extValue>';
+$xml = str_replace('</result>', $detail . '</result>', reply(2001, 'Command syntax error'));
+$summary = 'Credential exceeds the maximum permitted length.';
+$login = client($xml)->login(['clID' => 'example', 'pw' => 'dummy123']);
+check(($login['code'] ?? null) === 2001 && ($login['error'] ?? null) === 'Command syntax error',
+    'login keeps its original error and code');
+check(($login['reason'] ?? null) === $summary, 'login exposes only the safe summary');
+
+$extra = '<extValue><value><undef/></value><reason>Unlabelled SECRET</reason></extValue>';
+$multiple = str_replace('</result>', $detail . $extra . '</result>', $xml);
+try {
+    client($multiple)->writeRequest('<epp/>');
+    check(false, 'extended error throws');
+} catch (EppException $e) {
+    check($e->reason === $summary . ' Registry supplied additional validation details.',
+        'multiple reasons are summarised and deduplicated');
+}
+$plain = client(reply(2200, 'Authentication error'))->login(['clID' => 'example', 'pw' => 'dummy123']);
+check(!array_key_exists('reason', $plain), 'plain errors keep the old shape');
+
+$logger = new class {
+    public array $messages = [];
+    public function info(string $message): void { $this->messages[] = $message; }
+};
+$epp = client($xml);
+foreach (['loggingEnabled' => true, 'responseLogger' => $logger, 'commonLogger' => $logger] as $key => $value) {
+    (new ReflectionProperty(Epp::class, $key))->setValue($epp, $value);
+}
+$epp->_response_log($xml);
+check(count($logger->messages) === 2 && !str_contains(implode('', $logger->messages), 'SECRET'),
+    'both loggers withhold extended error XML');
+
 exit($failures === 0 ? 0 : 1);

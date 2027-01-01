@@ -168,7 +168,26 @@ abstract class Epp implements EppRegistryInterface
             $fields['reason'] = $e->getReason();
         }
 
+        if ($e instanceof EppException && $e->reason !== null) {
+            $fields['reason'] = $e->reason;
+        }
+
         return $fields;
+    }
+
+    private static function reasonSummary(string $reason): string
+    {
+        // Registry validation text can quote passwords or transfer codes without labels.
+        $credential = preg_match('/\b(?:pw|pwType|newPW|password|authInfo|authCode)\b/i', $reason);
+        $field = $credential ? 'Credential' : 'Parameter';
+
+        return match (true) {
+            stripos($reason, 'MaxLength') !== false => "$field exceeds the maximum permitted length.",
+            stripos($reason, 'MinLength') !== false => "$field is shorter than the minimum permitted length.",
+            $credential === 1 => 'Invalid credential or authorization information.',
+            stripos($reason, 'pattern') !== false => 'Parameter does not match the required format.',
+            default => 'Registry supplied additional validation details.',
+        };
     }
 
     /**
@@ -3660,7 +3679,10 @@ abstract class Epp implements EppRegistryInterface
             return;
         }
 
-        $content = $this->maskSensitiveXml((string) $content);
+        // This runs before writeRequest() parses or sanitises extended errors.
+        $content = str_contains((string)$content, 'extValue')
+            ? '[EPP response with extended details withheld]'
+            : $this->maskSensitiveXml((string)$content);
 
         $this->responseLogger->info($content);
         $this->commonLogger->info($content);

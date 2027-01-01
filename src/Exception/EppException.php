@@ -21,34 +21,46 @@ namespace Pinga\Tembo\Exception;
 
 class EppException extends \Exception
 {
-    /** The registry's explanation (<extValue><reason>), if it gave one. */
-    protected string $reason = '';
+    /** Safe summary of EPP extValue reasons. */
+    public ?string $reason = null;
 
     public function getReason(): string
     {
-        return $this->reason;
+        return $this->reason ?? '';
     }
 
     public function withReason(string $reason): static
     {
-        $this->reason = $reason;
+        $this->reason = $reason !== '' ? $reason : null;
 
         return $this;
     }
 
-    /**
-     * The <extValue><reason> texts of an EPP result, joined with "; ".
-     */
+    private static function reasonSummary(string $reason): string
+    {
+        $credential = preg_match('/\b(?:pw|pwType|newPW|password|authInfo|authCode)\b/i', $reason);
+        $field = $credential ? 'Credential' : 'Parameter';
+
+        return match (true) {
+            stripos($reason, 'MaxLength') !== false => "$field exceeds the maximum permitted length.",
+            stripos($reason, 'MinLength') !== false => "$field is shorter than the minimum permitted length.",
+            $credential === 1 => 'Invalid credential or authorization information.',
+            stripos($reason, 'pattern') !== false => 'Parameter does not match the required format.',
+            default => 'Registry supplied additional validation details.',
+        };
+    }
+
     public static function reasonOf(?\SimpleXMLElement $result): string
     {
         $reasons = [];
+
         foreach ($result->extValue ?? [] as $extValue) {
             $reason = trim((string)$extValue->reason);
             if ($reason !== '') {
-                $reasons[] = $reason;
+                $reasons[] = self::reasonSummary($reason);
             }
         }
 
-        return implode('; ', $reasons);
+        return implode(' ', array_unique($reasons));
     }
 }
