@@ -1,6 +1,6 @@
 # Namingo EPP Client
 
-An open-source PHP EPP client supporting 43 domain registry backends. Works with any PHP framework and is fully customizable.
+An open-source PHP EPP client supporting 44 domain registry backends. Works with any PHP framework and is fully customizable.
 
 [![StandWithUkraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/badges/StandWithUkraine.svg)](https://github.com/vshymanskyy/StandWithUkraine/blob/main/docs/README.md)
 
@@ -57,7 +57,7 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | TMCH | ✅ |
 | REGRR | ❌ |
 
-### Registry Support (43 backends and counting)
+### Registry Support (44 backends and counting)
 
 | Registry | TLDs | Extension | Status | TODO |
 |----------|----------|----------|----------|----------|
@@ -95,6 +95,7 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | .PT | .pt | PT | ✅ | |
 | Registro.it | .it | IT | ✅ | |
 | Regtons | all | | ✅ | |
+| RNIDS / RSreg | .rs | RS | Offline tested | Verify with RNIDS test account |
 | RoTLD | .ro | RO | ✅ | |
 | RyCE | all | | ✅ | |
 | SIDN | all | | ✅ | |
@@ -104,6 +105,47 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | Verisign | all | VRSN | ✅ | |
 | ZADNA | .za |  | ✅ | |
 | ZDNS | all |  | ✅ | |
+
+### Serbia (.rs) — RNIDS / RSreg
+
+Select `EppRegistryFactory::create('RS')` with the usual Tembo TLS connection
+and login parameters. Supply the certificate and key issued for your account.
+The driver sends an explicit hello on `epp-test.rnids.rs` and expects a server
+greeting elsewhere. Set `greetingMode` to `hello` or `unsolicited` in
+`connect()` to override this. Use ASCII/Punycode domain and host names.
+
+- `contactCreate()` uses the usual Tembo contact fields, including a required
+  `fullphonenumber`. The optional RS fields for create and update are `ident`,
+  `identDescription`, `identExpiry`, `isLegalEntity`, `identKind`
+  (`personal_ID`, `personal_IDDocument`, `passport` or `other`) and `vatNo`.
+  Pass them directly in the parameter array. Omit unchanged fields on update.
+  On update, an omitted or null `companyname` leaves the organization unchanged.
+  An empty string sends an empty `<contact:org>`. The [RNIDS test endpoint has
+  retained the old value after returning 1000](https://github.com/oblakhost/rnids-rsreg-client-php/blob/8f1e837cfcc66d9ecad0cb4e0990e554881a720f/docs/registry-compatibility.md#contact-phone-requirement-and-clearing).
+  Check `contactInfo(['contact' => $id])['org']` to confirm removal.
+- `domainCreate()` and `domainCreateDNSSEC()` require `registrant` and both
+  `contacts['admin']` and `contacts['tech']`. Use `nss` with hostnames or
+  records containing `hostName` and optional `ipv4`/`ipv6` glue. Use the same
+  list for `domainUpdateNS()`. Empty delegation requires `removeAllNameservers => true`.
+- Domain extension fields are `remark`, `isWhoisPrivacy`, `operationMode`
+  (`normal` or `secure`), `notifyAdmin` and `dnsSec`. Use `domainUpdateExtension()`
+  for a separate policy change. Check `domainInfo()` for pending approvals.
+  Setting `dnsSec` alone does not provision DS records. Use the numbered DS
+  fields and `domainUpdateDNSSEC()` with `add`, `rem`, `addrem`, `removeAll`
+  or `replace` (remove all and add record 1).
+- `domainTransfer()` accepts `authInfoPw` on approval as well as request.
+  Domain lock changes use `clientUpdateProhibited`. The profile does not
+  implement fee, launch, contact transfer or RGP commands.
+
+```php
+// After connecting and logging in with the RS profile:
+$result = $epp->domainCreate([
+    'domainname' => 'example.rs', 'period' => 1,
+    'registrant' => 'REG-1', 'contacts' => ['admin' => 'ADM-1', 'tech' => 'TECH-1'],
+    'nss' => ['ns1.example.net', 'ns2.example.net'],
+    'operationMode' => 'normal', 'notifyAdmin' => true,
+]);
+```
 
 ### Integration with billing systems
 

@@ -109,6 +109,7 @@ $overrides = [
     'HrEpp' => $hostAttr, 'ItEpp' => $hostAttr, 'LvEpp' => $hostAttr,
     'NoEpp' => ['no_contype' => 'organization'],
     'RoEpp' => ['person_type' => 'p'],
+    'RsEpp::domainUpdateStatus' => ['status' => 'clientUpdateProhibited'],
     'contactCheck' => ['contact' => ['C-1', 'C-2']],
 ];
 

@@ -93,7 +93,7 @@ foreach ($codes[1] as $code) {
         check(false, "factory backend {$code} implements EppRegistryInterface");
     }
 }
-check(count($codes[1]) === 22 && count(array_unique($classes)) === 22, 'factory creates 22 distinct backends');
+check(count($codes[1]) === 23 && count(array_unique($classes)) === 23, 'factory creates 23 distinct backends');
 check(EppRegistryFactory::create('NOPE') instanceof GenericEpp, 'factory falls back to GenericEpp');
 check(EppRegistryFactory::create('EU') instanceof Pinga\Tembo\Registries\EuEpp, 'factory maps EU to EuEpp');
 
@@ -258,6 +258,118 @@ $rri = new RRIClient();
 check($rri->RRI_SendAndRead($client, "version: 5.0\naction: LOGIN\n") === $answer, 'RRI_SendAndRead returns the answer');
 $order = "version: 5.0\naction: LOGIN\n";
 check(fread($server, 4 + strlen($order)) === pack('N', strlen($order)) . $order, 'RRI_SendAndRead frames the order (length excludes the header)');
+
+// --- RNIDS / RSreg --------------------------------------------------------
+$rs = EppRegistryFactory::create('RS');
+check($rs instanceof Pinga\Tembo\Registries\RsEpp, 'factory maps RS to RsEpp');
+FakeRegistryStream::$code = 1000;
+setProperty($rs, 'resource', FakeRegistryStream::open());
+setProperty($rs, 'helloOnConnect', true);
+check(str_contains($rs->readResponse(), '<greeting>') && count(FakeRegistryStream::$requests) === 1,
+    'RS test greeting sends hello once');
+$rs->login(['clID' => 'example', 'pw' => 'test-only']);
+$svcs = simplexml_load_string(FakeRegistryStream::$requests[1])->command->login->svcs;
+check(count($svcs->objURI) === 3 && count($svcs->svcExtension->extURI) === 1
+    && (string)$svcs->svcExtension->extURI === 'http://www.rnids.rs/epp/xml/rnids-1.0', 'RS login advertises RNIDS');
+$lastRs = static function (): SimpleXMLElement {
+    $requests = FakeRegistryStream::$requests;
+    return simplexml_load_string(end($requests))->command;
+};
+$contactUri = 'http://www.rnids.rs/epp/xml/contact-rnids-ext-1.0';
+$domainUri = 'http://www.rnids.rs/epp/xml/domain-rnids-ext-1.0';
+$domainNs = 'urn:ietf:params:xml:ns:domain-1.0';
+$secNs = 'urn:ietf:params:xml:ns:secDNS-1.1';
+$contact = ['id' => 'RS-1', 'type' => 'loc', 'firstname' => 'Jana', 'lastname' => 'Ivić', 'address1' => 'A & B',
+    'city' => 'Beograd', 'country' => 'RS', 'email' => 'jana@example.test', 'ident' => 'x<&1', 'identKind' => 'passport',
+    'identDescription' => 'Test & test', 'isLegalEntity' => false];
+$before = count(FakeRegistryStream::$requests);
+check(isset($rs->contactCreate($contact)['error']) && count(FakeRegistryStream::$requests) === $before,
+    'RS contact creation requires a voice number');
+$created = $rs->contactCreate($contact + ['fullphonenumber' => '+381.11111111', 'companyname' => '']);
+$cmd = $lastRs();
+$ext = $cmd->extension->children($contactUri)->{'contact-ext'};
+check(($created['id'] ?? '') === 'RS-1' && (string)$ext->ident === 'x<&1'
+    && (string)$ext->identDescription === 'Test & test' && (string)$ext->isLegalEntity === 'false'
+    && (string)$ext->identKind === 'passport', 'RS contact identifiers and false survive serialization');
+$contactNs = 'urn:ietf:params:xml:ns:contact-1.0';
+check(!isset($cmd->create->children($contactNs)->create->postalInfo->org), 'RS skips empty organization on create');
+foreach ([
+    'clear only' => [['companyname' => ''], ''],
+    'clear with email' => [['companyname' => '', 'email' => 'new@example.test'], ''],
+    'omitted' => [['email' => 'new@example.test'], null],
+    'null' => [['companyname' => null, 'email' => 'new@example.test'], null],
+    'replacement' => [['companyname' => 'A & B'], 'A & B'],
+] as $case => [$fields, $expectedOrg]) {
+    $before = count(FakeRegistryStream::$requests);
+    $updated = $rs->contactUpdate(['id' => 'RS-1', 'type' => 'loc'] + $fields);
+    $chg = $lastRs()->update->children($contactNs)->update->chg;
+    $org = $chg->postalInfo->org ?? null;
+    check(($updated['code'] ?? null) === 1000 && count(FakeRegistryStream::$requests) === $before + 1
+        && ($expectedOrg === null ? $org === null : ($org !== null && (string)$org === $expectedOrg
+            && (string)$chg->postalInfo->attributes()->type === 'loc'))
+        && (!isset($fields['email']) || (string)$chg->email === $fields['email']),
+        "RS contact update organization: $case");
+}
+$rs->contactUpdate(['id' => 'RS-1', 'vatNo' => '', 'isLegalEntity' => true]);
+$cmd = $lastRs();
+$ext = $cmd->extension->children($contactUri)->{'contact-ext'};
+check(isset($ext->vatNo) && (string)$ext->vatNo === '' && !isset($ext->ident)
+    && !isset($cmd->update->children('urn:ietf:params:xml:ns:contact-1.0')->update->chg),
+    'RS extension-only contact update preserves omissions and sends explicit clears');
+
+$registration = ['domainname' => 'example.rs', 'period' => 1, 'registrant' => 'RS-1',
+    'contacts' => ['admin' => 'RS-2', 'tech' => 'RS-3'], 'operationMode' => 'normal', 'notifyAdmin' => false,
+    'nss' => ['ns1.example.test', ['hostName' => 'ns2.example.rs', 'ipv4' => '192.0.2.1', 'ipv6' => '2001:db8::1']]];
+$before = count(FakeRegistryStream::$requests);
+check(isset($rs->domainCreate(['contacts' => ['admin' => 'RS-1']] + $registration)['error'])
+    && count(FakeRegistryStream::$requests) === $before, 'RS requires a tech contact');
+$created = $rs->domainCreateDNSSEC($registration + ['dnssec_records' => 1, 'keyTag_1' => 123,
+    'alg_1' => 13, 'digestType_1' => 2, 'digest_1' => str_repeat('AB', 32)]);
+$cmd = $lastRs();
+$ns = $cmd->create->children($domainNs)->create->ns;
+$ext = $cmd->extension->children($domainUri)->{'domain-ext'};
+check(($created['name'] ?? '') === 'example.rs' && count($ns->hostAttr) === 2 && !isset($ns->hostObj)
+    && (string)$ns->hostAttr[1]->hostAddr[1]->attributes()->ip === 'v6', 'RS registration uses consistent hostAttr for glue');
+check(count($cmd->extension) === 1 && (string)$ext->operationMode === 'normal' && (string)$ext->notifyAdmin === 'false'
+    && (int)$cmd->extension->children($secNs)->create->dsData->keyTag === 123, 'RS policy and secDNS share one extension');
+$rs->domainUpdateExtension(['domainname' => 'example.rs', 'operationMode' => 'secure', 'isWhoisPrivacy' => false]);
+$ext = $lastRs()->extension->children($domainUri)->{'domain-ext'};
+check((string)$ext->operationMode === 'secure' && (string)$ext->isWhoisPrivacy === 'false', 'RS secure mode and privacy update');
+$rs->domainUpdateDNSSEC(['domainname' => 'example.rs', 'command' => 'removeAll']);
+check((string)$lastRs()->extension->children($secNs)->update->rem->all === 'true', 'RS removes all DS records explicitly');
+$before = count(FakeRegistryStream::$requests);
+check(isset($rs->domainUpdateNS(['domainname' => 'example.rs', 'nss' => []])['error'])
+    && count(FakeRegistryStream::$requests) === $before, 'RS rejects implicit delegation removal');
+$rs->domainUpdateNS(['domainname' => 'example.rs', 'nss' => ['ns1.example.test', ['hostName' => 'ns3.example.rs', 'ipv4' => '192.0.2.3']]]);
+$update = $lastRs()->update->children($domainNs)->update;
+check((string)$update->add->ns->hostAttr->hostName === 'ns3.example.rs'
+    && (string)$update->rem->ns->hostObj === 'ns2.example.test', 'RS updates just the changed nameservers');
+$rs->domainTransfer(['domainname' => 'example.rs', 'op' => 'approve', 'authInfoPw' => 'code&$1']);
+$cmd = $lastRs();
+check((string)$cmd->transfer['op'] === 'approve' && (string)$cmd->transfer->children($domainNs)->transfer->authInfo->pw === 'code&$1',
+    'RS approval carries the transfer code');
+
+$rsReply = new class extends Pinga\Tembo\Registries\RsEpp {
+    public string $body = '';
+    public function writeRequest($xml) { return simplexml_load_string(fakeResult(1000, 'OK', $this->body)); }
+};
+setProperty($rsReply, 'isLoggedIn', true);
+$rsReply->body = '<resData><d:infData xmlns:d="' . $domainNs . '"><d:name>example.rs</d:name><d:ns>'
+    . '<d:hostAttr><d:hostName>ns1.example.rs</d:hostName><d:hostAddr ip="v4">192.0.2.1</d:hostAddr></d:hostAttr>'
+    . '</d:ns></d:infData></resData><extension><r:domain-ext xmlns:r="' . $domainUri . '">'
+    . '<r:isDomainVerified>1</r:isDomainVerified><r:isWhoisPrivacy>0</r:isWhoisPrivacy></r:domain-ext></extension>';
+$info = $rsReply->domainInfo(['domainname' => 'example.rs']);
+check(($info['isDomainVerified'] ?? null) === true && ($info['isWhoisPrivacy'] ?? null) === false
+    && ($info['ns'][1] ?? '') === 'ns1.example.rs' && ($info['nss'][0]['ipv4'][0] ?? '') === '192.0.2.1',
+    'RS parses domain verification, privacy and glue independent of namespace prefix');
+$rsReply->body = '<resData><c:infData xmlns:c="urn:ietf:params:xml:ns:contact-1.0"><c:id>RS-1</c:id></c:infData></resData>'
+    . '<extension><x:contact-ext xmlns:x="' . $contactUri . '"><x:vatNo>123</x:vatNo><x:isLegalEntity>true</x:isLegalEntity>'
+    . '</x:contact-ext></extension>';
+$info = $rsReply->contactInfo(['contact' => 'RS-1']);
+check(($info['isLegalEntity'] ?? false) && ($info['vatNo'] ?? '') === '123', 'RS parses legal entity and VAT fields');
+$rsReply->body = '';
+check(($rsReply->domainTransfer(['domainname' => 'example.rs', 'op' => 'cancel'])['code'] ?? null) === 1000,
+    'RS cancellation accepts a result without trnData');
 
 exit($failures === 0 ? 0 : 1);
 }
