@@ -105,9 +105,17 @@ final class EppLifecycleTest extends IntegrationTestCase
         $this->assertSame('D0main-Pw!', $info['authInfo']);
         $exDate = $info['exDate'];
 
-        $result = $epp->domainUpdateNS(['domainname' => self::DOMAIN, 'nss' => ['ns2.other-host.example', 'ns4.other-host.example']]);
-        $this->assertStringStartsWith('No nameservers given', $result['error'] ?? '', 'the nss key of domainCreate is refused, not taken as "remove all"');
-        $this->assertCount(2, $epp->domainInfo(['domainname' => self::DOMAIN])['ns']);
+        $result = $epp->domainUpdateNS(['domainname' => self::DOMAIN, 'nss' => []]);
+        $this->assertStringStartsWith('No nameservers given', $result['error'] ?? '', 'empty nss must not remove the delegation');
+        $this->assertSame(['ns1.other-host.example', 'ns2.other-host.example'],
+            array_values($epp->domainInfo(['domainname' => self::DOMAIN])['ns']));
+
+        $this->assertCode(1000, $epp->domainUpdateNS(['domainname' => self::DOMAIN,
+            'nss' => ['ns1.other-host.example', 'ns4.other-host.example']]));
+        $ns = array_values($epp->domainInfo(['domainname' => self::DOMAIN])['ns']);
+        sort($ns);
+        $this->assertSame(['ns1.other-host.example', 'ns4.other-host.example'], $ns);
+
         $this->assertCode(1000, $epp->domainUpdateNS(['domainname' => self::DOMAIN, 'ns1' => 'ns2.other-host.example', 'ns2' => 'ns4.other-host.example']));
         $ns = array_values($epp->domainInfo(['domainname' => self::DOMAIN])['ns']);
         sort($ns);
