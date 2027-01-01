@@ -73,6 +73,13 @@ check(($result['code'] ?? null) === 2303, 'error array contains code 2303');
 $result = client(reply(2301, 'Domain is not pending transfer'))->domainTransfer(['domainname' => 'example.com', 'op' => 'query']);
 check(($result['code'] ?? null) === 2301, 'domainTransfer error array contains code 2301');
 
+// A caller using a flat nameserver list must receive the registry's rejection.
+$result = client(reply(2303, 'Object does not exist'))->domainUpdateNS([
+    'domainname' => 'example.com', 'nss' => ['ns1.example.net'],
+]);
+check(($result['code'] ?? null) === 2303 && ($result['error'] ?? null) === 'Object does not exist',
+    'domainUpdateNS preserves the registry rejection for flat nss input');
+
 // Failures that are not registry answers have no code.
 $result = client('not xml')->hostCreate(['hostname' => 'ns1.example.net', 'ipaddress' => '']);
 check(isset($result['error']) && !array_key_exists('code', $result), 'a local failure has an error but no code');
