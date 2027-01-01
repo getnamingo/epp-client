@@ -193,7 +193,7 @@ check(!str_contains(FakeRegistryStream::$requests[0], '<newPW>'), 'login without
 $epp = fakeClient(false);
 FakeRegistryStream::$code = 2200;
 $result = $epp->login(['clID' => 'registrar', 'pw' => 'bad']);
-check(($result['code'] ?? null) === 2300 && isset($result['error']) && !getProperty($epp, 'isLoggedIn'),
+check(($result['code'] ?? null) === 2200 && isset($result['error']) && !getProperty($epp, 'isLoggedIn'),
     'login failure returns 2200 and stays logged out');
 
 $epp = fakeClient();
