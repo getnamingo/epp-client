@@ -131,7 +131,7 @@ if (extension_loaded('curl')) {
     ];
     foreach ($clients as $http) {
         $profile = get_parent_class($http);
-        (new ReflectionProperty($http, 'ch'))->setValue($http, curl_init());
+        (new ReflectionProperty($profile, 'ch'))->setValue($http, curl_init());
         $http->answer = $multiple;
         try {
             $http->writeRequest('<epp/>');
