@@ -112,4 +112,45 @@ $epp->_response_log($xml);
 check(count($logger->messages) === 2 && !str_contains(implode('', $logger->messages), 'SECRET'),
     'both loggers withhold extended error XML');
 
+// The HTTP profiles share the sanitiser and never include malformed raw XML
+// in the exception. Stub the HTTP read to test without a live registry.
+if (extension_loaded('curl')) {
+    $clients = [
+        new class extends \Pinga\Tembo\Registries\GrEpp {
+            public string $answer;
+            public function readResponse() { return $this->answer; }
+        },
+        new class extends \Pinga\Tembo\Registries\ItEpp {
+            public string $answer;
+            public function readResponse() { return $this->answer; }
+        },
+        new class extends \Pinga\Tembo\Registries\PlEpp {
+            public string $answer;
+            public function readResponse() { return $this->answer; }
+        },
+    ];
+    foreach ($clients as $http) {
+        $profile = get_parent_class($http);
+        (new ReflectionProperty($http, 'ch'))->setValue($http, curl_init());
+        $http->answer = $multiple;
+        try {
+            $http->writeRequest('<epp/>');
+            check(false, "{$profile} extended error throws");
+        } catch (EppException $e) {
+            check($e->getCode() === 2001 && $e->reason === $summary . ' Registry supplied additional validation details.'
+                && !str_contains($e->getReason(), 'SECRET'), "{$profile} returns only safe extended error summaries");
+        }
+        $http->answer = '<broken>SECRET';
+        try {
+            $http->writeRequest('<epp/>');
+            check(false, "{$profile} malformed XML throws");
+        } catch (EppException $e) {
+            check($e->getMessage() === 'Invalid XML response', "{$profile} malformed XML is not exposed");
+        }
+        (new ReflectionProperty($http, 'isLoggedIn'))->setValue($http, true);
+        $http->disconnect();
+        check(($http->domainCheck(['domains' => ['a.example']])['code'] ?? null) === 2002, "{$profile} disconnect resets the login state");
+    }
+}
+
 exit($failures === 0 ? 0 : 1);
