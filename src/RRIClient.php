@@ -40,6 +40,10 @@ class RRIClient extends Epp
             $reason = $errstr !== '' ? $errstr : (error_get_last()['message'] ?? 'unknown error');
             throw new EppException("Cannot connect to server '{$host}': {$reason}");
         }
+        // Optional: seconds to wait for each answer (default_socket_timeout otherwise).
+        if (!empty($params['read_timeout'])) {
+            stream_set_timeout($this->resource, (int)$params['read_timeout']);
+        }
 
         return $this->resource;
     }

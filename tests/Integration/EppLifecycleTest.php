@@ -183,19 +183,52 @@ final class EppLifecycleTest extends IntegrationTestCase
         $this->assertContains('pendingDelete', $epp->domainInfo(['domainname' => 'rgp-test.example'])['status']);
         $this->assertCode(1000, $epp->domainRestore(['domainname' => 'rgp-test.example']), 'restore request');
         $this->assertCode(2304, $epp->domainRestore(['domainname' => 'rgp-test.example']), 'a second request while pendingRestore');
-        // domainReport sends a fixed placeholder report; the mock checks its shape only.
-        $this->assertCode(1000, $epp->domainReport(['domainname' => 'rgp-test.example']), 'restore report');
+        $this->assertCode(1000, $epp->domainReport(['domainname' => 'rgp-test.example', 'preData' => 'rgp-test.example, registrant RGP-REG',
+            'postData' => 'rgp-test.example, registrant RGP-REG', 'delTime' => new \DateTimeImmutable('-1 hour'), 'resTime' => new \DateTimeImmutable(),
+            'resReason' => 'Deleted by mistake.', 'other' => false]), 'restore report with real data');
         $this->assertNotContains('pendingDelete', $epp->domainInfo(['domainname' => 'rgp-test.example'])['status']);
+    }
+
+    public function testContactTransferIsUnimplementedByDefault(): void
+    {
+        $owner = $this->client(self::$server, 'registrar-c');
+        $this->assertCode(1000, $owner->contactCreate($this->contact('CT-OFF')));
+        // Without --contact-transfer the mock answers 2101; the client passes it on.
+        $this->assertCode(2101, $this->client(self::$server, 'registrar-d')
+            ->contactTransfer(['contactid' => 'CT-OFF', 'op' => 'request', 'authInfoPw' => 'C0ntact-Pw!']));
     }
 
     public function testContactTransfer(): void
     {
-        $owner = $this->client(self::$server, 'registrar-c');
+        $server = MockServer::epp($this, ['--contact-transfer', '--transfer-window=0']);
+        $owner = $this->client($server, 'registrar-c');
+        $gaining = $this->client($server, 'registrar-d');
         $this->assertCode(1000, $owner->contactCreate($this->contact('CT-1')));
-        $gaining = $this->client(self::$server, 'registrar-d');
-        // The mock does not implement contact transfer: the client passes the registry's 2101 on.
-        $this->assertCode(2101, $gaining->contactTransfer(['contactid' => 'CT-1', 'op' => 'request', 'authInfoPw' => 'C0ntact-Pw!']));
-        $this->assertCode(2101, $gaining->contactTransfer(['contactid' => 'CT-1', 'op' => 'query', 'authInfoPw' => 'C0ntact-Pw!']));
+        $transfer = static fn (string $op, $epp): array => $epp->contactTransfer(['contactid' => 'CT-1', 'op' => $op, 'authInfoPw' => 'C0ntact-Pw!']);
+
+        $this->assertCode(2202, $gaining->contactTransfer(['contactid' => 'CT-1', 'op' => 'request', 'authInfoPw' => 'wrong']),
+            'request with a wrong authInfo');
+        $request = $transfer('request', $gaining);
+        $this->assertCode(1001, $request);
+        $this->assertSame('pending', $request['trStatus']);
+        $this->assertSame('registrar-d', $request['reID']);
+        $this->assertCode(2300, $transfer('request', $gaining), 'a second request while pending');
+        $query = $transfer('query', $gaining);
+        $this->assertCode(1000, $query);
+        $this->assertSame('pending', $query['trStatus']);
+
+        $this->assertSame('clientRejected', $transfer('reject', $owner)['trStatus'] ?? null);
+        $this->assertCode(1001, $transfer('request', $gaining));
+        $this->assertSame('clientCancelled', $transfer('cancel', $gaining)['trStatus'] ?? null);
+        $this->assertCode(1001, $transfer('request', $gaining));
+        $this->assertCode(2201, $transfer('approve', $gaining), 'only the sponsor approves');
+        $approve = $transfer('approve', $owner);
+        $this->assertCode(1000, $approve);
+        $this->assertSame('clientApproved', $approve['trStatus']);
+
+        $info = $gaining->contactInfo(['contact' => 'CT-1']);
+        $this->assertSame('registrar-d', $info['clID'] ?? null, json_encode($info));
+        $this->assertCode(2301, $transfer('cancel', $gaining), 'nothing is pending any more');
     }
 
     public function testHostAddressUpdate(): void
@@ -208,6 +241,43 @@ final class EppLifecycleTest extends IntegrationTestCase
         $this->assertSame(['192.0.2.10'], $epp->hostInfo(['hostname' => 'ns1.glue-test.example'])['addr']);
         $this->assertCode(1000, $epp->hostUpdate(['hostname' => 'ns1.glue-test.example', 'currentipaddress' => '192.0.2.10', 'newipaddress' => '2001:db8::10']));
         $this->assertSame(['2001:db8::10'], $epp->hostInfo(['hostname' => 'ns1.glue-test.example'])['addr']);
+    }
+
+    public function testRegistryReasonIsPassedOn(): void
+    {
+        $epp = $this->client(self::$server);
+        $this->assertCode(1000, $epp->contactCreate($this->contact('WHY-REG')));
+        $this->assertCode(1000, $epp->hostCreate(['hostname' => 'ns1.why-host.net', 'ipaddress' => '']));
+        $result = $epp->domainCreate(['domainname' => 'why-test.example', 'period' => 1, 'registrant' => 'WHY-REG',
+            'contacts' => [], 'nss' => ['ns1.why-host.net'], 'authInfoPw' => 'D0main-Pw!']);
+        $this->assertCode(2306, $result);
+        $this->assertSame('Registry supplied additional validation details.', $result['reason'] ?? null);
+    }
+
+    public function testValuesWithDollarAndBackslashReachTheRegistryIntact(): void
+    {
+        $epp = $this->client(self::$server);
+        $this->assertCode(1000, $epp->contactCreate($this->contact('DLR-REG')));
+        $password = 'Pa$1w\\0rd${0}';
+        $this->assertCode(1000, $epp->domainCreate(['domainname' => 'dollar-test.example', 'period' => 1, 'registrant' => 'DLR-REG',
+            'contacts' => [], 'authInfoPw' => $password]));
+        $this->assertSame($password, $epp->domainInfo(['domainname' => 'dollar-test.example'])['authInfo'],
+            'the registry stores the authInfo the caller set');
+        $this->assertCode(1000, $epp->contactUpdate(['firstname' => 'Jo$1'] + $this->contact('DLR-REG')));
+        $this->assertSame('Jo$1 Doe', $epp->contactInfo(['contact' => 'DLR-REG'])['name'] ?? null);
+    }
+
+    public function testUnchangedNameserversSendNothing(): void
+    {
+        $epp = $this->client(self::$server);
+        $this->assertCode(1000, $epp->contactCreate($this->contact('SAME-REG')));
+        foreach (['ns1.same-host.net', 'ns2.same-host.net'] as $host) {
+            $this->assertCode(1000, $epp->hostCreate(['hostname' => $host, 'ipaddress' => '']));
+        }
+        $this->assertCode(1000, $epp->domainCreate(['domainname' => 'same-ns.example', 'period' => 1, 'registrant' => 'SAME-REG',
+            'contacts' => [], 'nss' => ['ns1.same-host.net', 'ns2.same-host.net'], 'authInfoPw' => 'D0main-Pw!']));
+        $result = $epp->domainUpdateNS(['domainname' => 'same-ns.example', 'ns1' => 'ns2.same-host.net', 'ns2' => 'ns1.same-host.net']);
+        $this->assertSame(['code' => 1000, 'msg' => 'Nameservers unchanged; nothing sent.'], $result);
     }
 
     public function testPollQueueFromTheRegistry(): void
