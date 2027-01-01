@@ -239,7 +239,11 @@ external stream must discard it if `RRI_SendAndRead()` returns `false`.
 ### Nameserver updates
 
 For profiles taking host-object keys, `domainUpdateNS()` takes the new set as
-`ns1`, `ns2`, ..., including multi-digit keys such as `ns10`. The differential
+`ns1`, `ns2`, ..., including multi-digit keys such as `ns10`. When no numbered
+keys are present, the differential implementations also accept a nonempty flat
+list such as `['nss' => ['ns1.example.net', 'ns2.example.net']]`. Numbered keys
+take precedence when both formats are supplied. Nested `hostAttr` records are
+not converted to host objects. The differential
 implementations refuse an empty list unless `removeAllNameservers` is explicitly
 `true` (and no nameservers are supplied). The registry must permit an empty
 delegation. When nothing changes, they send no update and return code 1000.
