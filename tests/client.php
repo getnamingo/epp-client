@@ -285,12 +285,31 @@ $contact = ['id' => 'RS-1', 'type' => 'loc', 'firstname' => 'Jana', 'lastname' =
 $before = count(FakeRegistryStream::$requests);
 check(isset($rs->contactCreate($contact)['error']) && count(FakeRegistryStream::$requests) === $before,
     'RS contact creation requires a voice number');
-$created = $rs->contactCreate($contact + ['fullphonenumber' => '+381.11111111']);
+$created = $rs->contactCreate($contact + ['fullphonenumber' => '+381.11111111', 'companyname' => '']);
 $cmd = $lastRs();
 $ext = $cmd->extension->children($contactUri)->{'contact-ext'};
 check(($created['id'] ?? '') === 'RS-1' && (string)$ext->ident === 'x<&1'
     && (string)$ext->identDescription === 'Test & test' && (string)$ext->isLegalEntity === 'false'
     && (string)$ext->identKind === 'passport', 'RS contact identifiers and false survive serialization');
+$contactNs = 'urn:ietf:params:xml:ns:contact-1.0';
+check(!isset($cmd->create->children($contactNs)->create->postalInfo->org), 'RS skips empty organization on create');
+foreach ([
+    'clear only' => [['companyname' => ''], ''],
+    'clear with email' => [['companyname' => '', 'email' => 'new@example.test'], ''],
+    'omitted' => [['email' => 'new@example.test'], null],
+    'null' => [['companyname' => null, 'email' => 'new@example.test'], null],
+    'replacement' => [['companyname' => 'A & B'], 'A & B'],
+] as $case => [$fields, $expectedOrg]) {
+    $before = count(FakeRegistryStream::$requests);
+    $updated = $rs->contactUpdate(['id' => 'RS-1', 'type' => 'loc'] + $fields);
+    $chg = $lastRs()->update->children($contactNs)->update->chg;
+    $org = $chg->postalInfo->org ?? null;
+    check(($updated['code'] ?? null) === 1000 && count(FakeRegistryStream::$requests) === $before + 1
+        && ($expectedOrg === null ? $org === null : ($org !== null && (string)$org === $expectedOrg
+            && (string)$chg->postalInfo->attributes()->type === 'loc'))
+        && (!isset($fields['email']) || (string)$chg->email === $fields['email']),
+        "RS contact update organization: $case");
+}
 $rs->contactUpdate(['id' => 'RS-1', 'vatNo' => '', 'isLegalEntity' => true]);
 $cmd = $lastRs();
 $ext = $cmd->extension->children($contactUri)->{'contact-ext'};
