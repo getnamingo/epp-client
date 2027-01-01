@@ -110,7 +110,7 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 Some registries require additional contact details, identification numbers,
 domain extensions or different command parameters.
 
-See the [Registry-specific parameters guide](registry-parameters.md)
+See the [Registry-specific parameters guide](registries.md)
 for supported fields, PHP examples, nameserver formats, DNSSEC options,
 transfer requirements and command limitations for each registry.
 
