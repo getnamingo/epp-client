@@ -223,20 +223,6 @@ The same parameters work for DNSSEC, claims and sunrise creates, renewals,
 transfer requests and RGP restore requests (using `fee:update`). Registry
 profiles overriding these methods may have their own extension handling.
 
-### Errors
-
-A failed command returns `error` (the message). When the registry answered,
-it also returns `code` (the EPP result code, e.g. `2306`) and, if the registry
-explained it in `<extValue>`, `reason`:
-
-```php
-$result = $epp->domainCreate($params);
-if (isset($result['error'])) {
-    // e.g. "Parameter value policy error" (2306): "a domain needs 0 or 2 to 13 nameservers"
-    echo "{$result['error']} ({$result['code']}): {$result['reason']}";
-}
-```
-
 ### Timeouts
 
 `timeout` in the connection parameters limits connecting. Add `read_timeout`
