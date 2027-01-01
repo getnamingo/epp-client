@@ -348,9 +348,7 @@ greeting elsewhere. Set `greetingMode` to `hello` or `unsolicited` in
   (`personal_ID`, `personal_IDDocument`, `passport` or `other`) and `vatNo`.
   Pass them directly in the parameter array. Omit unchanged fields on update.
   On update, an omitted or null `companyname` leaves the organization unchanged.
-  An empty string sends an empty `<contact:org>`. The [RNIDS test endpoint has
-  retained the old value after returning 1000](https://github.com/oblakhost/rnids-rsreg-client-php/blob/8f1e837cfcc66d9ecad0cb4e0990e554881a720f/docs/registry-compatibility.md#contact-phone-requirement-and-clearing).
-  Check `contactInfo(['contact' => $id])['org']` to confirm removal.
+  An empty string sends an empty `<contact:org>`.
 - `domainCreate()` and `domainCreateDNSSEC()` require `registrant` and both
   `contacts['admin']` and `contacts['tech']`. Use `nss` with hostnames or
   records containing `hostName` and optional `ipv4`/`ipv6` glue. Use the same

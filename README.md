@@ -105,6 +105,15 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | ZADNA | .za |  | ✅ | |
 | ZDNS | all |  | ✅ | |
 
+### Registry-specific parameters
+
+Some registries require additional contact details, identification numbers,
+domain extensions or different command parameters.
+
+See the [Registry-specific parameters guide](registry-parameters.md)
+for supported fields, PHP examples, nameserver formats, DNSSEC options,
+transfer requirements and command limitations for each registry.
+
 ### Integration with billing systems
 
 Would you like to see any registry added as a WHMCS/FOSSBilling/PNLCS/Blesta module? Or an EPP module for any other billing system? Simply create an [issue](https://github.com/getnamingo/epp-client/issues) in this project and let us know.
