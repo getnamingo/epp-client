@@ -2267,8 +2267,13 @@ abstract class Epp implements EppRegistryInterface
     protected function requestedHostNameservers(array $params): array
     {
         $nameservers = [];
+        $hasNumberedKeys = false;
         foreach ($params as $key => $value) {
-            if (!preg_match('/^ns\d+$/iD', (string)$key) || $value === null || $value === false || $value === '') {
+            if (!preg_match('/^ns\d+$/iD', (string)$key)) {
+                continue;
+            }
+            $hasNumberedKeys = true;
+            if ($value === null || $value === false || $value === '') {
                 continue;
             }
             if (!is_string($value) || trim($value) === '') {
@@ -2283,8 +2288,22 @@ abstract class Epp implements EppRegistryInterface
             }
             return [];
         }
+        // Some clients use the same flat host-object list as domainCreate.
+        // Never reinterpret hostAttr records or fall back from blank nsN fields.
+        if (!$hasNumberedKeys && isset($params['nss'])) {
+            $hosts = $params['nss'];
+            if (!is_array($hosts) || !array_is_list($hosts)) {
+                throw new EppException('Expected a list of host-object names in nss.');
+            }
+            foreach ($hosts as $host) {
+                if (!is_string($host) || trim($host) === '' || $host !== trim($host)) {
+                    throw new EppException('Expected a list of nonempty host-object names in nss.');
+                }
+                $nameservers[] = $host;
+            }
+        }
         if ($nameservers === []) {
-            throw new EppException('No nameservers given: pass them as ns1, ns2, ... or explicitly set removeAllNameservers to true.');
+            throw new EppException('No nameservers given: pass ns1, ns2, ... or a flat nss list, or explicitly set removeAllNameservers to true.');
         }
 
         return array_values(array_unique($nameservers));
