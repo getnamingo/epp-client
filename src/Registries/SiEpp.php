@@ -933,7 +933,7 @@ class SiEpp extends Epp
             $from = $to = array();
             $text = '';
             foreach ($params['domains'] as $name) {
-                $text .= '<domain:name>' . $name . '</domain:name>' . "\n";
+                $text .= '<domain:name>' . htmlspecialchars($name) . '</domain:name>' . "\n";
             }
             $from[] = '/{{ names }}/';
             $to[] = $text;
@@ -2159,7 +2159,7 @@ class SiEpp extends Epp
             $xml = preg_replace($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:secDNS="urn:ietf:params:xml:ns:secDNS-1.1"
-  xmlns:ns8=http://www.arnes.si/xml/epp/DNScheck-1.0
+  xmlns:ns8="http://www.arnes.si/xml/epp/DNScheck-1.0"
   xmlns:domain="urn:ietf:params:xml:ns:domain-1.0"
   xmlns:contact="urn:ietf:params:xml:ns:contact-1.0"
   xmlns:host="urn:ietf:params:xml:ns:host-1.0"
