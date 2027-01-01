@@ -988,10 +988,7 @@ class FredEpp extends Epp
 
         $return = array();
         try {
-            // Without nsN keys every current nameserver would be removed.
-            if (!preg_grep('/^ns\d+$/i', array_keys(array_filter($params)))) {
-                throw new EppException('No nameservers given: pass them as ns1, ns2, ... (an empty list would remove them all).');
-            }
+            $nameservers = $this->requestedHostNameservers($params);
             $from = $to = array();
             $from[] = '/{{ name }}/';
             $to[] = htmlspecialchars($params['domainname']);
@@ -1014,9 +1011,12 @@ class FredEpp extends Epp
 </epp>');
             $r = $this->writeRequest($xml);
             $r = $r->response->resData->children('http://www.nic.cz/xml/epp/domain-1.4')->infData;
+            if (!isset($r->name) || isset($r->ns->hostAttr) || (isset($r->nsset) && !isset($r->ns->hostObj))) {
+                throw new EppException('Cannot determine the current host-object delegation; FRED NSSET associations require registry-specific handling.');
+            }
             $add = $rem = array();
             $i = 0;
-            foreach ($r->ns->hostObj as $ns) {
+            foreach ($r->ns->hostObj ?? [] as $ns) {
                 $i++;
                 $ns = (string)$ns;
                 if (!$ns) {
@@ -1026,19 +1026,11 @@ class FredEpp extends Epp
                 $rem["ns{$i}"] = $ns;
             }
 
-            foreach ($params as $k => $v) {
-                if (!$v) {
-                    continue;
-                }
-
-                if (!preg_match("/^ns\d$/i", $k)) {
-                    continue;
-                }
-
-                if ($k0 = array_search($v, $rem)) {
+            foreach ($nameservers as $v) {
+                if (($k0 = array_search($v, $rem, true)) !== false) {
                     unset($rem[$k0]);
                 } else {
-                    $add[$k] = $v;
+                    $add[] = $v;
                 }
             }
 
@@ -1048,14 +1040,14 @@ class FredEpp extends Epp
                 $from = $to = array();
                 $text = '';
                 foreach ($add as $k => $v) {
-                    $text.= '<domain:hostObj>' . $v . '</domain:hostObj>' . "\n";
+                    $text.= '<domain:hostObj>' . htmlspecialchars($v, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</domain:hostObj>' . "\n";
                 }
 
                 $from[] = '/{{ add }}/';
                 $to[] = (empty($text) ? '' : "<domain:add><domain:ns>\n{$text}</domain:ns></domain:add>\n");
                 $text = '';
                 foreach ($rem as $k => $v) {
-                    $text.= '<domain:hostObj>' . $v . '</domain:hostObj>' . "\n";
+                    $text.= '<domain:hostObj>' . htmlspecialchars($v, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</domain:hostObj>' . "\n";
                 }
 
                 $from[] = '/{{ rem }}/';
