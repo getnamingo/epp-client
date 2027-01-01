@@ -49,7 +49,6 @@ function client(string $xml): GenericEpp
     $epp = new GenericEpp();
     foreach (['resource' => $client, 'isLoggedIn' => true] as $name => $value) {
         $property = new ReflectionProperty(Epp::class, $name);
-        $property->setAccessible(true);
         $property->setValue($epp, $value);
     }
 
