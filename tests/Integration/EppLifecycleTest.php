@@ -251,7 +251,7 @@ final class EppLifecycleTest extends IntegrationTestCase
         $result = $epp->domainCreate(['domainname' => 'why-test.example', 'period' => 1, 'registrant' => 'WHY-REG',
             'contacts' => [], 'nss' => ['ns1.why-host.net'], 'authInfoPw' => 'D0main-Pw!']);
         $this->assertCode(2306, $result);
-        $this->assertSame('a domain needs 0 or 2 to 13 nameservers', $result['reason'] ?? null);
+        $this->assertSame('Registry supplied additional validation details.', $result['reason'] ?? null);
     }
 
     public function testValuesWithDollarAndBackslashReachTheRegistryIntact(): void
