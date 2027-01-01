@@ -202,7 +202,7 @@ class RsEpp extends Epp
             }
             $postal .= '<contact:name>' . self::escape($name) . '</contact:name>';
         }
-        if (isset($p['companyname']) && $p['companyname'] !== '') {
+        if (isset($p['companyname']) && (!$create || $p['companyname'] !== '')) {
             $postal .= '<contact:org>' . self::escape($p['companyname']) . '</contact:org>';
         }
         $address = ['address1', 'address2', 'address3', 'city', 'state', 'postcode', 'country'];
