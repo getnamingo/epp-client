@@ -359,10 +359,25 @@ $epp->contactCreate(['id' => 'C-1', 'type' => 'int', 'firstname' => 'Jo$1', 'las
     'fullphonenumber' => '+1.1', 'email' => 'jo@example.test', 'authInfoPw' => 'pw']);
 check(str_contains(FakeRegistryStream::$requests[0], 'Jo$1 Doe'), 'contactCreate sends a name containing "$1" unchanged');
 
+// Namingo One can supply a flat list, or both formats on a panel update.
 $epp = client(FakeRegistryStream::open());
-$result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns9.example.test']]);
-check(str_starts_with($result['error'] ?? '', 'No nameservers given') && count(FakeRegistryStream::$requests) === 0,
-    'domainUpdateNS without ns1, ns2, ... refuses instead of removing every nameserver');
+$result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns1.example.test', 'ns9.example.test']]);
+$update = FakeRegistryStream::$requests[1] ?? '';
+check(($result['code'] ?? null) === 1000 && count(FakeRegistryStream::$requests) === 2
+    && str_contains($update, '<domain:add>') && str_contains($update, '<domain:hostObj>ns9.example.test</domain:hostObj>')
+    && str_contains($update, '<domain:rem>') && str_contains($update, '<domain:hostObj>ns2.example.test</domain:hostObj>')
+    && !str_contains($update, '<domain:hostObj>ns1.example.test</domain:hostObj>'),
+    'a flat nss list updates only changed host objects');
+foreach ([
+    [], ['nss' => []], ['nss' => ['']], ['nss' => ['ns1.example.test', null]],
+    ['nss' => [['hostName' => 'ns1.example.test']]], ['nss' => ['hostName' => 'ns1.example.test']],
+    ['ns1' => '', 'nss' => ['ns9.example.test']], ['removeAllNameservers' => true, 'nss' => ['ns9.example.test']],
+] as $input) {
+    $epp = client(FakeRegistryStream::open());
+    $result = $epp->domainUpdateNS(['domainname' => 'example.test'] + $input);
+    check(isset($result['error']) && FakeRegistryStream::$requests === [],
+        'invalid or empty delegation makes no request: ' . json_encode($input));
+}
 $epp = client(FakeRegistryStream::open());
 $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'ns1' => 'ns1.example.test', 'ns2' => 'ns2.example.test']);
 check(($result['code'] ?? null) === 1000 && $result['msg'] === 'Nameservers unchanged; nothing sent.' && count(FakeRegistryStream::$requests) === 1,
@@ -375,6 +390,10 @@ foreach (['GenericEpp', 'FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'
     $method = new ReflectionMethod($epp, 'requestedHostNameservers');
     check($method->invoke($epp, ['ns1' => 'ns1.example.test', 'ns10' => 'ns10.example.test']) === ['ns1.example.test', 'ns10.example.test'],
         "{$short} accepts multi-digit nameserver keys");
+    check($method->invoke($epp, ['nss' => ['ns1.example.test', 'ns1.example.test']]) === ['ns1.example.test'],
+        "{$short} accepts and deduplicates flat nss lists");
+    check($method->invoke($epp, ['ns1' => 'ns1.example.test', 'nss' => ['ns2.example.test']]) === ['ns1.example.test'],
+        "{$short} keeps numbered nameservers authoritative when both formats are present");
     check($method->invoke($epp, ['removeAllNameservers' => true]) === [], "{$short} allows explicit empty delegation");
     check(throwsEpp(fn () => $method->invoke($epp, ['ns1' => 'ns1.example.test', 'removeAllNameservers' => true]), 'cannot be combined'),
         "{$short} refuses contradictory removal and add parameters");
@@ -407,7 +426,7 @@ foreach (['GenericEpp', 'EuEpp', 'FiEpp', 'FredEpp', 'IsEpp', 'NoEpp', 'RoEpp', 
     check(str_contains($sent, $tricky) && substr_count($sent, 'test-domain-info-') === 1, "{$short}::domainInfo sends an authInfo with \$1, \\0, \${0} and {{ clTRID }} as given");
 }
 
-// domainUpdateNS without nsN keys refuses in every backend that takes them.
+// Empty nss must never implicitly remove the whole delegation.
 foreach (['FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
     $class = "Pinga\\Tembo\\Registries\\{$short}";
     $epp = new $class();
@@ -417,9 +436,9 @@ foreach (['FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
     if ($short === 'PlEpp') { // cURL transport: refuse before any request is attempted
         (new ReflectionProperty($epp, 'ch'))->setValue($epp, null);
     }
-    $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns9.example.test']]);
+    $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => []]);
     check(str_starts_with($result['error'] ?? '', 'No nameservers given') && FakeRegistryStream::$requests === [],
-        "{$short}::domainUpdateNS without ns1, ns2, ... refuses");
+        "{$short}::domainUpdateNS refuses an empty nss list");
 }
 
 // --- Restore report ------------------------------------------------------------
