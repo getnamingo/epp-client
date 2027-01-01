@@ -79,6 +79,7 @@ abstract class Epp implements EppRegistryInterface
      */
     public function connect($params = array())
     {
+        $readTimeout = $this->validatedReadTimeout($params);
         $host = (string)$params['host'];
         $port = (int)$params['port'];
         $timeout = (int)$params['timeout'];
@@ -107,19 +108,48 @@ abstract class Epp implements EppRegistryInterface
             $opts['socket'] = array('bindto' => $bindip);
         }
         $context = stream_context_create($opts);
+        $this->disconnect();
         error_clear_last();
         $this->resource = @stream_socket_client("tls://{$host}:{$port}", $errno, $errmsg, $timeout, STREAM_CLIENT_CONNECT, $context);
         if (!$this->resource) {
             // TLS failures leave $errmsg empty; the reason is in the PHP warning.
             $reason = $errmsg !== '' ? $errmsg : (error_get_last()['message'] ?? 'unknown error');
+            $this->resource = null;
             throw new EppException("Cannot connect to server '{$host}': {$reason}");
         }
         // Optional: seconds to wait for each response (default_socket_timeout otherwise).
-        if (!empty($params['read_timeout'])) {
-            stream_set_timeout($this->resource, (int)$params['read_timeout']);
-        }
+        $this->applyReadTimeout($readTimeout);
 
         return $this->readResponse();
+    }
+
+    /** Validate before opening a socket; omitted or null keeps the PHP default. */
+    protected function validatedReadTimeout(array $params): ?int
+    {
+        $value = $params['read_timeout'] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if ((!is_int($value) && !is_string($value))
+            || filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+            throw new EppException('read_timeout must be a positive integer in seconds.');
+        }
+        return (int)$value;
+    }
+
+    protected function applyReadTimeout(?int $timeout): void
+    {
+        if ($timeout !== null && !stream_set_timeout($this->resource, $timeout)) {
+            $this->disconnect();
+            throw new EppException('Unable to set read_timeout on the connection.');
+        }
+    }
+
+    /** Discard a broken stream without retrying a potentially executed command. */
+    protected function failTransport(string $message): never
+    {
+        $this->disconnect();
+        throw new EppException($message);
     }
 
     /**
@@ -127,26 +157,30 @@ abstract class Epp implements EppRegistryInterface
      */
     public function readResponse()
     {
-        $hdr = stream_get_contents($this->resource, 4);
+        if (!is_resource($this->resource)) {
+            $this->failTransport('Not connected');
+        }
+        $hdr = @stream_get_contents($this->resource, 4);
         if ($hdr === false) {
-            throw new EppException('Connection appears to have closed.');
+            $timedOut = stream_get_meta_data($this->resource)['timed_out'] ?? false;
+            $this->failTransport($timedOut ? 'Timed out waiting for a response.' : 'Connection appears to have closed.');
         }
         if (strlen($hdr) < 4) {
             if (stream_get_meta_data($this->resource)['timed_out'] ?? false) {
-                throw new EppException('Timed out waiting for a response.');
+                $this->failTransport('Timed out waiting for a response.');
             }
-            throw new EppException('Failed to read header from the connection.');
+            $this->failTransport('Failed to read header from the connection.');
         }
         $length = unpack('N', $hdr)[1];
         if ($length <= 4 || $length > $this->maxResponseLength) {
-            throw new EppException("Invalid response length {$length}.");
+            $this->failTransport("Invalid response length {$length}.");
         }
         // One fread() returns at most one TLS record (about 8 KB): read until
         // the whole frame is in, or the next response would start mid-frame.
-        $xml = stream_get_contents($this->resource, $length - 4);
+        $xml = @stream_get_contents($this->resource, $length - 4);
         if ($xml === false || strlen($xml) !== $length - 4) {
             $got = $xml === false ? 0 : strlen($xml);
-            throw new EppException('Connection closed or timed out after ' . $got . ' of ' . ($length - 4) . ' response bytes.');
+            $this->failTransport('Connection closed or timed out after ' . $got . ' of ' . ($length - 4) . ' response bytes.');
         }
         $xml = preg_replace('/></', ">\n<", $xml);
         $this->_response_log($xml);
@@ -164,10 +198,6 @@ abstract class Epp implements EppRegistryInterface
         if ((int) $e->getCode() > 0) {
             $fields['code'] = (int) $e->getCode();
         }
-        if ($e instanceof EppException && $e->getReason() !== '') {
-            $fields['reason'] = $e->getReason();
-        }
-
         if ($e instanceof EppException && $e->reason !== null) {
             $fields['reason'] = $e->reason;
         }
@@ -175,26 +205,14 @@ abstract class Epp implements EppRegistryInterface
         return $fields;
     }
 
-    private static function reasonSummary(string $reason): string
-    {
-        // Registry validation text can quote passwords or transfer codes without labels.
-        $credential = preg_match('/\b(?:pw|pwType|newPW|password|authInfo|authCode)\b/i', $reason);
-        $field = $credential ? 'Credential' : 'Parameter';
-
-        return match (true) {
-            stripos($reason, 'MaxLength') !== false => "$field exceeds the maximum permitted length.",
-            stripos($reason, 'MinLength') !== false => "$field is shorter than the minimum permitted length.",
-            $credential === 1 => 'Invalid credential or authorization information.',
-            stripos($reason, 'pattern') !== false => 'Parameter does not match the required format.',
-            default => 'Registry supplied additional validation details.',
-        };
-    }
-
     /**
      * writeRequest
      */
     public function writeRequest($xml)
     {
+        if (!is_resource($this->resource)) {
+            $this->failTransport('Not connected');
+        }
         $this->_request_log($xml);
         $frame = pack('N', (strlen($xml) + 4)) . $xml;
         for ($written = 0; $written < strlen($frame); $written += $n) {
@@ -202,7 +220,7 @@ abstract class Epp implements EppRegistryInterface
             $n = @fwrite($this->resource, substr($frame, $written));
             if ($n === false || $n === 0) {
                 $reason = error_get_last()['message'] ?? '';
-                throw new EppException('Error writing to the connection.' . ($n === false && $reason !== '' ? ' ' . $reason : ''));
+                $this->failTransport('Error writing to the connection.' . ($n === false && $reason !== '' ? ' ' . $reason : ''));
             }
         }
         $responseXml = $this->readResponse();
@@ -210,7 +228,7 @@ abstract class Epp implements EppRegistryInterface
         $internalErrors = libxml_use_internal_errors(true);
         // Try to load the XML without namespace first
         $r = simplexml_load_string($responseXml);
-        if ($r === false || !isset($r->response)) {
+        if ($r === false || (!isset($r->response) && !isset($r->greeting))) {
             // If loading without namespace fails, try loading with the epp namespace
             $r = simplexml_load_string($responseXml, null, 0, 'epp', true);
         }
@@ -219,11 +237,17 @@ abstract class Epp implements EppRegistryInterface
         if ($r === false) {
             throw new EppException('Error parsing the XML response.');
         }
+        if (!isset($r->response->result['code']) && !(isset($r->greeting) && preg_match('/<(?:[\w.-]+:)?hello(?:\s|\/|>)/', $xml))) {
+            throw new EppException('Invalid EPP response: missing result code.');
+        }
         if (isset($r->response->result) && (int)$r->response->result->attributes()->code >= 2000) {
-            throw (new EppException(
-                (string)$r->response->result->msg,
-                (int)$r->response->result->attributes()->code
-            ))->withReason(EppException::reasonOf($r->response->result));
+            $code = (int)$r->response->result->attributes()->code;
+            $exception = (new EppException((string)$r->response->result->msg, $code))
+                ->withReason(EppException::reasonOf($r->response->result));
+            if (in_array($code, [2500, 2501, 2502], true)) {
+                $this->disconnect();
+            }
+            throw $exception;
         }
         return $r;
     }
@@ -280,13 +304,32 @@ abstract class Epp implements EppRegistryInterface
         ];
         $value = static function (string $key) use ($params, $defaults) {
             $v = $params[$key] ?? null;
-            if ($v instanceof \DateTimeInterface) {
-                return \DateTimeImmutable::createFromInterface($v)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+            if ($v === null || $v === '') {
+                return $defaults[$key];
             }
-            return ($v === null || $v === '' || $v === []) ? $defaults[$key] : $v;
+            if ($key === 'delTime' || $key === 'resTime') {
+                if ($v instanceof \DateTimeInterface) {
+                    $date = \DateTimeImmutable::createFromInterface($v);
+                } else {
+                    if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/iD', $v)) {
+                        throw new EppException("Invalid restore report date: {$key} must be RFC 3339.");
+                    }
+                    try {
+                        $date = new \DateTimeImmutable($v);
+                    } catch (\Exception $e) {
+                        throw new EppException("Invalid restore report date: {$key} must be RFC 3339.");
+                    }
+                    if (\DateTimeImmutable::getLastErrors() !== false) {
+                        throw new EppException("Invalid restore report date: {$key} must be RFC 3339.");
+                    }
+                }
+                $date = $date->setTimezone(new \DateTimeZone('UTC'));
+                return $date->format($date->format('u') === '000000' ? 'Y-m-d\TH:i:s\Z' : 'Y-m-d\TH:i:s.u\Z');
+            }
+            return $v;
         };
         $statements = array_values((array)$value('statements'));
-        if (count($statements) !== 2) {
+        if (count($statements) !== 2 || count(array_filter($statements, static fn ($v) => is_string($v) && trim($v) !== '')) !== 2) {
             throw new EppException('A restore report needs exactly two statements.');
         }
         $report = '<rgp:report>';
@@ -362,10 +405,12 @@ abstract class Epp implements EppRegistryInterface
      */
     public function disconnect()
     {
-        if (!fclose($this->resource)) {
-            throw new EppException('Error closing the connection.');
-        }
+        $resource = $this->resource;
         $this->resource = null;
+        $this->isLoggedIn = false;
+        if (is_resource($resource)) {
+            fclose($resource);
+        }
     }
 
     /**
@@ -2216,6 +2261,36 @@ abstract class Epp implements EppRegistryInterface
     }
 
     /**
+     * Read the desired host-object delegation once, using the same keys for
+     * validation and serialization. Empty delegation requires an explicit opt-in.
+     */
+    protected function requestedHostNameservers(array $params): array
+    {
+        $nameservers = [];
+        foreach ($params as $key => $value) {
+            if (!preg_match('/^ns\d+$/iD', (string)$key) || $value === null || $value === false || $value === '') {
+                continue;
+            }
+            if (!is_string($value) || trim($value) === '') {
+                throw new EppException('Nameservers must be nonempty strings.');
+            }
+            $nameservers[] = $value;
+        }
+
+        if (($params['removeAllNameservers'] ?? false) === true) {
+            if ($nameservers !== [] || !empty($params['nss'])) {
+                throw new EppException('removeAllNameservers cannot be combined with a nonempty nameserver list.');
+            }
+            return [];
+        }
+        if ($nameservers === []) {
+            throw new EppException('No nameservers given: pass them as ns1, ns2, ... or explicitly set removeAllNameservers to true.');
+        }
+
+        return array_values(array_unique($nameservers));
+    }
+
+    /**
      * domainUpdateNS
      */
     public function domainUpdateNS($params = array())
@@ -2230,10 +2305,7 @@ abstract class Epp implements EppRegistryInterface
         $return = array();
         try {
             $from = $to = array();
-            // Without nsN keys every current nameserver would be removed.
-            if (!preg_grep('/^ns\d+$/i', array_keys(array_filter($params)))) {
-                throw new EppException('No nameservers given: pass them as ns1, ns2, ... (an empty list would remove them all).');
-            }
+            $nameservers = $this->requestedHostNameservers($params);
             $from[] = '/{{ name }}/';
             $to[] = htmlspecialchars($params['domainname']);
             $from[] = '/{{ clTRID }}/';
@@ -2256,12 +2328,15 @@ abstract class Epp implements EppRegistryInterface
     </epp>');
             $r = $this->writeRequest($xml);
             $r = $r->response->resData->children('urn:ietf:params:xml:ns:domain-1.0')->infData;
+            if (!isset($r->name) || isset($r->ns->hostAttr)) {
+                throw new EppException('Cannot determine the current host-object delegation.');
+            }
 
             $add = $rem = array();
             $i = 0;
 
             if (isset($r->ns->hostObj)) {
-                foreach ($r->ns->hostObj as $ns) {
+                foreach ($r->ns->hostObj ?? [] as $ns) {
                     $i++;
                     $ns = (string)$ns;
                     if (!$ns) {
@@ -2272,19 +2347,11 @@ abstract class Epp implements EppRegistryInterface
                 }
             }
 
-            foreach ($params as $k => $v) {
-                if (!$v) {
-                    continue;
-                }
-
-                if (!preg_match("/^ns\d$/i", $k)) {
-                    continue;
-                }
-
-                if ($k0 = array_search($v, $rem)) {
+            foreach ($nameservers as $v) {
+                if (($k0 = array_search($v, $rem, true)) !== false) {
                     unset($rem[$k0]);
                 } else {
-                    $add[$k] = $v;
+                    $add[] = $v;
                 }
             }
 
@@ -2294,14 +2361,14 @@ abstract class Epp implements EppRegistryInterface
                 $from = $to = array();
                 $text = '';
                 foreach ($add as $k => $v) {
-                    $text.= '<domain:hostObj>' . $v . '</domain:hostObj>' . "\n";
+                    $text.= '<domain:hostObj>' . htmlspecialchars($v, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</domain:hostObj>' . "\n";
                 }
 
                 $from[] = '/{{ add }}/';
                 $to[] = (empty($text) ? '' : "<domain:add><domain:ns>\n{$text}</domain:ns></domain:add>\n");
                 $text = '';
                 foreach ($rem as $k => $v) {
-                    $text.= '<domain:hostObj>' . $v . '</domain:hostObj>' . "\n";
+                    $text.= '<domain:hostObj>' . htmlspecialchars($v, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</domain:hostObj>' . "\n";
                 }
 
                 $from[] = '/{{ rem }}/';
