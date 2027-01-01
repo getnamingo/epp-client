@@ -190,6 +190,23 @@ check(throwsEpp(fn () => $epp->readResponse(), 'Connection closed or timed out a
 $result = client(ScriptedStream::open(substr(eppFrame($big), 0, 5000)))->domainCheck(['domains' => ['a.example']]);
 check(isset($result['error']) && !isset($result['code']), 'a command whose answer is cut off returns an error');
 
+// A failed frame invalidates the session; no further command may be sent.
+$epp = client(ScriptedStream::open(pack('N', 3) . 'xxxx'));
+check(throwsEpp(fn () => $epp->readResponse(), 'Invalid response length'), 'invalid frame is refused');
+$sent = ScriptedStream::$outgoing;
+$result = $epp->domainCheck(['domains' => ['a.example']]);
+check(($result['code'] ?? null) === 2002 && ScriptedStream::$outgoing === $sent
+    && (new ReflectionProperty($epp, 'resource'))->getValue($epp) === null,
+    'broken frame closes the connection and prevents further commands');
+$epp->disconnect();
+$epp->disconnect();
+check(throwsEpp(fn () => $epp->writeRequest('<epp/>'), 'Not connected'), 'disconnect is idempotent and direct writes require a connection');
+
+$epp = client(ScriptedStream::open(eppFrame(fakeResult(2500, 'Server closing'))));
+$result = $epp->domainInfo(['domainname' => 'a.example']);
+check(($result['code'] ?? null) === 2500 && ($epp->domainCheck(['domains' => ['a.example']])['code'] ?? null) === 2002,
+    'server-closing error preserves the registry code and invalidates the session');
+
 // --- Huge responses: must neither crash the client nor exhaust its memory -----
 
 /** Bytes of memory a call adds at its peak. */
@@ -264,6 +281,8 @@ unset($answer10);
 $epp = client(ScriptedStream::open(eppFrame(fakeResult(1000, 'OK')), 8192, 100));
 check(throwsEpp(fn () => $epp->writeRequest(str_repeat('x', 5000)), 'Error writing to the connection.'),
     'a write that stalls part-way throws instead of waiting for an answer');
+check((new ReflectionProperty($epp, 'resource'))->getValue($epp) === null && ($epp->hello()['code'] ?? null) === 2002,
+    'stalled write invalidates the connection');
 
 $epp = client(ScriptedStream::open(eppFrame(fakeResult(1000, 'OK'))));
 $request = '<epp>' . str_repeat('y', 300000) . '</epp>';
@@ -312,6 +331,15 @@ try {
     check(preg_match("/^Cannot connect to server '127.0.0.1': .+/", $e->getMessage()) === 1, 'RRI: connect to a closed port throws with the reason');
 }
 
+$rri = new RRIClient();
+$owned = ScriptedStream::open(pack('N', 100) . 'short');
+(new ReflectionProperty($rri, 'resource'))->setValue($rri, $owned);
+check($rri->RRI_SendAndRead($owned, 'info') === false && !is_resource($owned)
+    && (new ReflectionProperty($rri, 'resource'))->getValue($rri) === null, 'RRI closes its own broken stream');
+$external = ScriptedStream::open(pack('N', 100) . 'short');
+check($rri->RRI_SendAndRead($external, 'info') === false && is_resource($external), 'RRI leaves caller-owned stream cleanup to the caller');
+fclose($external);
+
 // --- Values with XML and regex metacharacters ------------------------------------
 
 $epp = client(FakeRegistryStream::open());
@@ -331,19 +359,63 @@ $epp->contactCreate(['id' => 'C-1', 'type' => 'int', 'firstname' => 'Jo$1', 'las
     'fullphonenumber' => '+1.1', 'email' => 'jo@example.test', 'authInfoPw' => 'pw']);
 check(str_contains(FakeRegistryStream::$requests[0], 'Jo$1 Doe'), 'contactCreate sends a name containing "$1" unchanged');
 
+// Namingo One can supply a flat list, or both formats on a panel update.
 $epp = client(FakeRegistryStream::open());
-$result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns9.example.test']]);
-check(str_starts_with($result['error'] ?? '', 'No nameservers given') && count(FakeRegistryStream::$requests) === 0,
-    'domainUpdateNS without ns1, ns2, ... refuses instead of removing every nameserver');
+$result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns1.example.test', 'ns9.example.test']]);
+$update = FakeRegistryStream::$requests[1] ?? '';
+check(($result['code'] ?? null) === 1000 && count(FakeRegistryStream::$requests) === 2
+    && str_contains($update, '<domain:add>') && str_contains($update, '<domain:hostObj>ns9.example.test</domain:hostObj>')
+    && str_contains($update, '<domain:rem>') && str_contains($update, '<domain:hostObj>ns2.example.test</domain:hostObj>')
+    && !str_contains($update, '<domain:hostObj>ns1.example.test</domain:hostObj>'),
+    'a flat nss list updates only changed host objects');
+foreach ([
+    [], ['nss' => []], ['nss' => ['']], ['nss' => ['ns1.example.test', null]],
+    ['nss' => [['hostName' => 'ns1.example.test']]], ['nss' => ['hostName' => 'ns1.example.test']],
+    ['ns1' => '', 'nss' => ['ns9.example.test']], ['removeAllNameservers' => true, 'nss' => ['ns9.example.test']],
+] as $input) {
+    $epp = client(FakeRegistryStream::open());
+    $result = $epp->domainUpdateNS(['domainname' => 'example.test'] + $input);
+    check(isset($result['error']) && FakeRegistryStream::$requests === [],
+        'invalid or empty delegation makes no request: ' . json_encode($input));
+}
 $epp = client(FakeRegistryStream::open());
 $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'ns1' => 'ns1.example.test', 'ns2' => 'ns2.example.test']);
 check(($result['code'] ?? null) === 1000 && $result['msg'] === 'Nameservers unchanged; nothing sent.' && count(FakeRegistryStream::$requests) === 1,
     'domainUpdateNS with the current nameservers returns 1000 and sends no update');
 
+// The same parser handles ns10 and explicit removal in all host-object profiles.
+foreach (['GenericEpp', 'FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
+    $class = "Pinga\\Tembo\\Registries\\{$short}";
+    $epp = new $class();
+    $method = new ReflectionMethod($epp, 'requestedHostNameservers');
+    check($method->invoke($epp, ['ns1' => 'ns1.example.test', 'ns10' => 'ns10.example.test']) === ['ns1.example.test', 'ns10.example.test'],
+        "{$short} accepts multi-digit nameserver keys");
+    check($method->invoke($epp, ['nss' => ['ns1.example.test', 'ns1.example.test']]) === ['ns1.example.test'],
+        "{$short} accepts and deduplicates flat nss lists");
+    check($method->invoke($epp, ['ns1' => 'ns1.example.test', 'nss' => ['ns2.example.test']]) === ['ns1.example.test'],
+        "{$short} keeps numbered nameservers authoritative when both formats are present");
+    check($method->invoke($epp, ['removeAllNameservers' => true]) === [], "{$short} allows explicit empty delegation");
+    check(throwsEpp(fn () => $method->invoke($epp, ['ns1' => 'ns1.example.test', 'removeAllNameservers' => true]), 'cannot be combined'),
+        "{$short} refuses contradictory removal and add parameters");
+}
+
+$epp = client(FakeRegistryStream::open());
+$result = $epp->domainUpdateNS(['domainname' => 'example.test', 'ns1' => 'ns1.example.test', 'ns10' => 'ns10.example.test']);
+$update = FakeRegistryStream::$requests[1] ?? '';
+check(($result['code'] ?? null) === 1000 && str_contains($update, '<domain:hostObj>ns10.example.test</domain:hostObj>')
+    && str_contains($update, '<domain:hostObj>ns2.example.test</domain:hostObj>') && !str_contains($update, '<domain:hostObj>ns1.example.test</domain:hostObj>'),
+    'multi-digit nameservers are added rather than silently ignored');
+$epp = client(FakeRegistryStream::open());
+$result = $epp->domainUpdateNS(['domainname' => 'example.test', 'removeAllNameservers' => true]);
+$update = FakeRegistryStream::$requests[1] ?? '';
+check(($result['code'] ?? null) === 1000 && str_contains($update, '<domain:rem>') && !str_contains($update, '<domain:add>')
+    && str_contains($update, '<domain:hostObj>ns1.example.test</domain:hostObj>')
+    && str_contains($update, '<domain:hostObj>ns2.example.test</domain:hostObj>'), 'explicit removal serializes the full removal set');
+
 // Values are inserted literally in every backend: no backreferences, and a
 // value that looks like a placeholder is not filled in.
 $tricky = 'Pa$1w\\0r${0}d{{ clTRID }}';
-foreach (['GenericEpp', 'EuEpp', 'FiEpp', 'FredEpp', 'IsEpp', 'NoEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
+foreach (['GenericEpp', 'EuEpp', 'FiEpp', 'FredEpp', 'IsEpp', 'NoEpp', 'RoEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
     $class = "Pinga\\Tembo\\Registries\\{$short}";
     $epp = new $class();
     foreach (['resource' => FakeRegistryStream::open(), 'isLoggedIn' => true, 'prefix' => 'test'] as $name => $value) {
@@ -354,7 +426,7 @@ foreach (['GenericEpp', 'EuEpp', 'FiEpp', 'FredEpp', 'IsEpp', 'NoEpp', 'SiEpp', 
     check(str_contains($sent, $tricky) && substr_count($sent, 'test-domain-info-') === 1, "{$short}::domainInfo sends an authInfo with \$1, \\0, \${0} and {{ clTRID }} as given");
 }
 
-// domainUpdateNS without nsN keys refuses in every backend that takes them.
+// Empty nss must never implicitly remove the whole delegation.
 foreach (['FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
     $class = "Pinga\\Tembo\\Registries\\{$short}";
     $epp = new $class();
@@ -364,9 +436,9 @@ foreach (['FredEpp', 'IsEpp', 'PlEpp', 'SiEpp', 'UaEpp', 'VrsnEpp'] as $short) {
     if ($short === 'PlEpp') { // cURL transport: refuse before any request is attempted
         (new ReflectionProperty($epp, 'ch'))->setValue($epp, null);
     }
-    $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => ['ns9.example.test']]);
+    $result = $epp->domainUpdateNS(['domainname' => 'example.test', 'nss' => []]);
     check(str_starts_with($result['error'] ?? '', 'No nameservers given') && FakeRegistryStream::$requests === [],
-        "{$short}::domainUpdateNS without ns1, ns2, ... refuses");
+        "{$short}::domainUpdateNS refuses an empty nss list");
 }
 
 // --- Restore report ------------------------------------------------------------
@@ -392,6 +464,14 @@ check($r !== null && (string) $r->preData === 'ns1 & ns2 <old>' && (string) $r->
     && !isset($r->other), 'domainReport sends the data given (escaped, dates in UTC, <rgp:other> left out on false)');
 check($report(['statements' => ['only one']]) === 'error: A restore report needs exactly two statements.', 'domainReport refuses a report without two statements');
 
+$sent = $report(['delTime' => '2026-03-01T12:00:00+01:00', 'resTime' => '2026-03-05T11:00:00+02:00']);
+check(str_contains($sent, '<rgp:delTime>2026-03-01T11:00:00Z</rgp:delTime>') && str_contains($sent, '<rgp:resTime>2026-03-05T09:00:00Z</rgp:resTime>'),
+    'restore report RFC 3339 strings are converted to UTC');
+foreach (['2026-02-30T10:00:00Z', 'tomorrow', '2026-03-01T12:00:00'] as $date) {
+    check(str_starts_with($report(['delTime' => $date]), 'error: Invalid restore report date'), 'invalid restore date is refused: ' . $date);
+}
+check($report(['statements' => []]) === 'error: A restore report needs exactly two statements.', 'empty supplied statements are rejected');
+
 // --- The registry's explanation --------------------------------------------------
 
 $answer = '<?xml version="1.0" encoding="UTF-8"?><epp xmlns="urn:ietf:params:xml:ns:epp-1.0"><response><result code="2306">'
@@ -406,6 +486,12 @@ $result = client(ScriptedStream::open(eppFrame(fakeResult(2303, 'Object does not
 check(($result['code'] ?? null) === 2303 && !array_key_exists('reason', $result), 'an error without <extValue> has no reason field');
 
 // --- Read timeout -----------------------------------------------------------------
+foreach ([new GenericEpp(), new RRIClient()] as $connection) {
+    foreach ([0, -1, 1.5, 'abc', true] as $timeout) {
+        check(throwsEpp(fn () => $connection->connect(['read_timeout' => $timeout]), 'read_timeout must be a positive integer'),
+            get_class($connection) . ' rejects invalid read_timeout before connecting');
+    }
+}
 
 [$conn, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
 stream_set_timeout($conn, 1);

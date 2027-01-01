@@ -142,9 +142,6 @@ class RoEpp extends Epp
             // RoTLD requires org and pw elements even when their values are empty.
             $from[] = "/<(?!contact:org>|contact:pw>)\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -235,9 +232,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-check-' . $microtime);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -337,9 +331,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-info-' . $microtime);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -544,9 +535,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-create-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -717,9 +705,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-createDNSSEC-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -827,7 +812,7 @@ class RoEpp extends Epp
                 $nameservers = $params['nss'];
             } else {
                 foreach ($params as $key => $value) {
-                    if ($value && preg_match('/^ns\d$/i', (string)$key)) {
+                    if ($value && preg_match('/^ns\d+$/iD', (string)$key)) {
                         $nameservers[] = (string)$value;
                     }
                 }
@@ -869,9 +854,6 @@ class RoEpp extends Epp
             $from[] = '/{{ clTRID }}/';
             $clTRID = str_replace('.', '', round(microtime(1), 3));
             $to[] = htmlspecialchars($this->prefix . '-domain-updateNS-' . $clTRID);
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -957,9 +939,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-updateStatus-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -1018,9 +997,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-updateAuthinfo-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -1131,9 +1107,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-updateDNSSEC-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -1204,9 +1177,6 @@ class RoEpp extends Epp
             $from[] = '/{{ clTRID }}/';
             $clTRID = str_replace('.', '', round(microtime(1), 3));
             $to[] = htmlspecialchars($this->prefix . '-domain-transfer-' . $clTRID);
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -1285,9 +1255,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-renew-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -1318,9 +1285,6 @@ class RoEpp extends Epp
             $from[] = '/{{ clTRID }}/';
             $clTRID = str_replace('.', '', round(microtime(1), 3));
             $to[] = htmlspecialchars($this->prefix . '-domain-renew-' . $clTRID);
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -1381,9 +1345,6 @@ class RoEpp extends Epp
             $to[] = htmlspecialchars($this->prefix . '-domain-delete-' . $clTRID);
             $from[] = "/<\w+:\w+>\s*<\/\w+:\w+>\s+/ims";
             $to[] = '';
-            foreach ($to as $key => $value) {
-                $to[$key] = str_replace(array('\\', '$'), array('\\\\', '\\$'), (string)$value);
-            }
             $xml = $this->fillTemplate($from, $to, '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <epp xmlns="urn:ietf:params:xml:ns:epp-1.0"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

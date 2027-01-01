@@ -49,7 +49,6 @@ function client(string $xml): GenericEpp
     $epp = new GenericEpp();
     foreach (['resource' => $client, 'isLoggedIn' => true] as $name => $value) {
         $property = new ReflectionProperty(Epp::class, $name);
-        $property->setAccessible(true);
         $property->setValue($epp, $value);
     }
 
@@ -72,6 +71,13 @@ check(($result['code'] ?? null) === 2303, 'error array contains code 2303');
 
 $result = client(reply(2301, 'Domain is not pending transfer'))->domainTransfer(['domainname' => 'example.com', 'op' => 'query']);
 check(($result['code'] ?? null) === 2301, 'domainTransfer error array contains code 2301');
+
+// A caller using a flat nameserver list must receive the registry's rejection.
+$result = client(reply(2303, 'Object does not exist'))->domainUpdateNS([
+    'domainname' => 'example.com', 'nss' => ['ns1.example.net'],
+]);
+check(($result['code'] ?? null) === 2303 && ($result['error'] ?? null) === 'Object does not exist',
+    'domainUpdateNS preserves the registry rejection for flat nss input');
 
 // Failures that are not registry answers have no code.
 $result = client('not xml')->hostCreate(['hostname' => 'ns1.example.net', 'ipaddress' => '']);
@@ -111,5 +117,46 @@ foreach (['loggingEnabled' => true, 'responseLogger' => $logger, 'commonLogger' 
 $epp->_response_log($xml);
 check(count($logger->messages) === 2 && !str_contains(implode('', $logger->messages), 'SECRET'),
     'both loggers withhold extended error XML');
+
+// The HTTP profiles share the sanitiser and never include malformed raw XML
+// in the exception. Stub the HTTP read to test without a live registry.
+if (extension_loaded('curl')) {
+    $clients = [
+        new class extends \Pinga\Tembo\Registries\GrEpp {
+            public string $answer;
+            public function readResponse() { return $this->answer; }
+        },
+        new class extends \Pinga\Tembo\Registries\ItEpp {
+            public string $answer;
+            public function readResponse() { return $this->answer; }
+        },
+        new class extends \Pinga\Tembo\Registries\PlEpp {
+            public string $answer;
+            public function readResponse() { return $this->answer; }
+        },
+    ];
+    foreach ($clients as $http) {
+        $profile = get_parent_class($http);
+        (new ReflectionProperty($profile, 'ch'))->setValue($http, curl_init());
+        $http->answer = $multiple;
+        try {
+            $http->writeRequest('<epp/>');
+            check(false, "{$profile} extended error throws");
+        } catch (EppException $e) {
+            check($e->getCode() === 2001 && $e->reason === $summary . ' Registry supplied additional validation details.'
+                && !str_contains($e->getReason(), 'SECRET'), "{$profile} returns only safe extended error summaries");
+        }
+        $http->answer = '<broken>SECRET';
+        try {
+            $http->writeRequest('<epp/>');
+            check(false, "{$profile} malformed XML throws");
+        } catch (EppException $e) {
+            check($e->getMessage() === 'Invalid XML response', "{$profile} malformed XML is not exposed");
+        }
+        (new ReflectionProperty($http, 'isLoggedIn'))->setValue($http, true);
+        $http->disconnect();
+        check(($http->domainCheck(['domains' => ['a.example']])['code'] ?? null) === 2002, "{$profile} disconnect resets the login state");
+    }
+}
 
 exit($failures === 0 ? 0 : 1);

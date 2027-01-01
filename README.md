@@ -196,7 +196,9 @@ Since v1.1.27, failed commands using the shared error handler can return an opti
 `EppException::$reason`. This is a fixed diagnostic summary of nonempty
 `extValue/reason` entries. Unknown reasons get a generic summary. Tembo withholds
 response XML containing `extValue` from its built-in loggers. The original registry
-message in `error` remains unfiltered and may contain sensitive data.
+message in `error` remains unfiltered and may contain sensitive data. This also
+applies to the shared extended-error handling in the Greek, Italian and Polish
+HTTP profiles.
 
 ### Acknowledging registry fees
 
@@ -225,25 +227,36 @@ profiles overriding these methods may have their own extension handling.
 
 ### Timeouts
 
-`timeout` in the connection parameters limits connecting. Add `read_timeout`
-(seconds) to limit the wait for each response; without it, PHP's
-`default_socket_timeout` (60 s by default) applies. A registry that does not
-answer in time gives the error `Timed out waiting for a response.`
+For socket-based EPP and RRI connections, `timeout` limits connecting. Add
+`read_timeout` (a positive integer in seconds) to configure the stream timeout;
+without it, PHP's `default_socket_timeout` applies. It is not a total command
+deadline. The HTTP profiles use their existing cURL `timeout` setting.
+After a broken frame or failed write the client closes its own connection;
+reconnect and authenticate before sending more commands. Never automatically
+retry a mutating command whose outcome is unknown. RRI callers supplying an
+external stream must discard it if `RRI_SendAndRead()` returns `false`.
 
 ### Nameserver updates
 
-`domainUpdateNS()` takes the new set as `ns1`, `ns2`, ... and sends only the
-difference. Without any `nsN` key it refuses (it would otherwise remove every
-nameserver), and when nothing changes it sends nothing and returns code 1000
-with `msg` `Nameservers unchanged; nothing sent.`
+For profiles taking host-object keys, `domainUpdateNS()` takes the new set as
+`ns1`, `ns2`, ..., including multi-digit keys such as `ns10`. When no numbered
+keys are present, the differential implementations also accept a nonempty flat
+list such as `['nss' => ['ns1.example.net', 'ns2.example.net']]`. Numbered keys
+take precedence when both formats are supplied. Nested `hostAttr` records are
+not converted to host objects. The differential
+implementations refuse an empty list unless `removeAllNameservers` is explicitly
+`true` (and no nameservers are supplied). The registry must permit an empty
+delegation. When nothing changes, they send no update and return code 1000.
+Profiles using `nss` host attributes or registry-specific delegation procedures
+retain their own input formats and limitations.
 
 ### Restore reports (RGP)
 
 `domainReport()` takes the report data: `preData`, `postData`, `delTime` and
 `resTime` (RFC 3339 strings or `DateTimeInterface`), `resReason`, `statements`
-(the two statements) and `other` (`false` leaves it out). Keys not given still
-fall back to the old placeholder text, which a real registry should not
-receive: pass the real data.
+(two nonempty statements) and `other` (`false` leaves it out). Supplied dates
+are validated and converted to UTC. Keys not given still fall back to the old
+placeholder text for compatibility; pass actual report data to real registries.
 
 ## Troubleshooting
 

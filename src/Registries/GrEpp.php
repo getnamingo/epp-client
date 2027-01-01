@@ -39,6 +39,7 @@ class GrEpp extends Epp
      */
     public function connect($params = array())
     {
+        $this->disconnect();
         $host = (string)$params['host'];
 
         $ch = curl_init();
@@ -99,6 +100,7 @@ class GrEpp extends Epp
         if ($return === false) {
             $errno  = curl_errno($this->ch);
             $errmsg = curl_error($this->ch);
+            $this->disconnect();
             throw new EppException("cURL error: [{$errno}] {$errmsg}");
         }
 
@@ -113,27 +115,25 @@ class GrEpp extends Epp
      */
     public function writeRequest($xml)
     {
+        if (!$this->ch instanceof \CurlHandle) {
+            throw new EppNotConnectedException('Not connected');
+        }
         $this->_request_log($xml);
         curl_setopt($this->ch, CURLOPT_POST, true);
         curl_setopt($this->ch, CURLOPT_POSTFIELDS, $xml);
 
         $raw = $this->readResponse();
 
-        libxml_use_internal_errors(true);
-        $r = simplexml_load_string($raw);
-        if ($r === false) {
-            $errors = libxml_get_errors();
-            libxml_clear_errors();
-
-            $msg = 'Invalid XML response';
-            if (!empty($errors)) {
-                $msg .= ': ' . trim($errors[0]->message);
+        $internalErrors = libxml_use_internal_errors(true);
+        try {
+            $r = simplexml_load_string($raw);
+            if ($r === false) {
+                // Raw or malformed registry XML may contain credentials.
+                throw new EppException('Invalid XML response');
             }
-
-            $preview = substr(trim($raw), 0, 500);
-            $msg .= ' | Raw: ' . $preview;
-
-            throw new EppException($msg);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($internalErrors);
         }
 
         $result = $r->response->result ?? null;
@@ -154,10 +154,8 @@ class GrEpp extends Epp
      */
     public function disconnect(): bool
     {
-        if ($this->ch instanceof \CurlHandle) {
-            @curl_close($this->ch);
-            $this->ch = null;
-        }
+        $this->isLoggedIn = false;
+        $this->ch = null;
 
         if ($this->cookieFile !== '' && is_file($this->cookieFile)) {
             @unlink($this->cookieFile);

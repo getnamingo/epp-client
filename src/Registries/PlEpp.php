@@ -39,6 +39,7 @@ class PlEpp extends Epp
      */
     public function connect($params = array())
     {
+        $this->disconnect();
         $host = (string)$params['host'];
 
         $ch = curl_init();
@@ -99,6 +100,7 @@ class PlEpp extends Epp
         if ($return === false) {
             $errno  = curl_errno($this->ch);
             $errmsg = curl_error($this->ch);
+            $this->disconnect();
             throw new EppException("cURL error: [{$errno}] {$errmsg}");
         }
 
@@ -113,27 +115,25 @@ class PlEpp extends Epp
      */
     public function writeRequest($xml)
     {
+        if (!$this->ch instanceof \CurlHandle) {
+            throw new EppNotConnectedException('Not connected');
+        }
         $this->_request_log($xml);
         curl_setopt($this->ch, CURLOPT_POST, true);
         curl_setopt($this->ch, CURLOPT_POSTFIELDS, $xml);
 
         $raw = $this->readResponse();
 
-        libxml_use_internal_errors(true);
-        $r = simplexml_load_string($raw);
-        if ($r === false) {
-            $errors = libxml_get_errors();
-            libxml_clear_errors();
-
-            $msg = 'Invalid XML response';
-            if (!empty($errors)) {
-                $msg .= ': ' . trim($errors[0]->message);
+        $internalErrors = libxml_use_internal_errors(true);
+        try {
+            $r = simplexml_load_string($raw);
+            if ($r === false) {
+                // Raw or malformed registry XML may contain credentials.
+                throw new EppException('Invalid XML response');
             }
-
-            $preview = substr(trim($raw), 0, 500);
-            $msg .= ' | Raw: ' . $preview;
-
-            throw new EppException($msg);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($internalErrors);
         }
 
         $result = $r->response->result ?? null;
@@ -154,10 +154,8 @@ class PlEpp extends Epp
      */
     public function disconnect(): bool
     {
-        if ($this->ch instanceof \CurlHandle) {
-            @curl_close($this->ch);
-            $this->ch = null;
-        }
+        $this->isLoggedIn = false;
+        $this->ch = null;
 
         if ($this->cookieFile !== '' && is_file($this->cookieFile)) {
             @unlink($this->cookieFile);
@@ -1334,10 +1332,7 @@ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http:/
 
         $return = array();
         try {
-            // Without nsN keys every current nameserver would be removed.
-            if (!preg_grep('/^ns\d+$/i', array_keys(array_filter($params)))) {
-                throw new EppException('No nameservers given: pass them as ns1, ns2, ... (an empty list would remove them all).');
-            }
+            $nameservers = $this->requestedHostNameservers($params);
             $from = $to = array();
             $from[] = '/{{ name }}/';
             $to[] = htmlspecialchars($params['domainname']);
@@ -1360,9 +1355,12 @@ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http:/
     </epp>');
             $r = $this->writeRequest($xml);
             $r = $r->response->resData->children('http://www.dns.pl/nask-epp-schema/domain-2.1')->infData;
+            if (!isset($r->name) || isset($r->ns->hostAttr)) {
+                throw new EppException('Cannot determine the current host-object delegation.');
+            }
             $add = $rem = array();
             $i = 0;
-            foreach ($r->ns->hostObj as $ns) {
+            foreach ($r->ns->hostObj ?? [] as $ns) {
                 $i++;
                 $ns = (string)$ns;
                 if (!$ns) {
@@ -1372,19 +1370,11 @@ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http:/
                 $rem["ns{$i}"] = $ns;
             }
 
-            foreach ($params as $k => $v) {
-                if (!$v) {
-                    continue;
-                }
-
-                if (!preg_match("/^ns\d$/i", $k)) {
-                    continue;
-                }
-
-                if ($k0 = array_search($v, $rem)) {
+            foreach ($nameservers as $v) {
+                if (($k0 = array_search($v, $rem, true)) !== false) {
                     unset($rem[$k0]);
                 } else {
-                    $add[$k] = $v;
+                    $add[] = $v;
                 }
             }
 
@@ -1394,14 +1384,14 @@ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http:/
                 $from = $to = array();
                 $text = '';
                 foreach ($add as $k => $v) {
-                    $text.= '<domain:hostObj>' . $v . '</domain:hostObj>' . "\n";
+                    $text.= '<domain:hostObj>' . htmlspecialchars($v, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</domain:hostObj>' . "\n";
                 }
 
                 $from[] = '/{{ add }}/';
                 $to[] = (empty($text) ? '' : "<domain:add><domain:ns>\n{$text}</domain:ns></domain:add>\n");
                 $text = '';
                 foreach ($rem as $k => $v) {
-                    $text.= '<domain:hostObj>' . $v . '</domain:hostObj>' . "\n";
+                    $text.= '<domain:hostObj>' . htmlspecialchars($v, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</domain:hostObj>' . "\n";
                 }
 
                 $from[] = '/{{ rem }}/';
