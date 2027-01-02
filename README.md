@@ -1,6 +1,6 @@
 # Namingo EPP Client
 
-An open-source PHP EPP client supporting 44 domain registry backends. Works with any PHP framework and is fully customizable.
+An open-source PHP EPP client supporting 46 domain registry backends. Works with any PHP framework and is fully customizable.
 
 [![StandWithUkraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/badges/StandWithUkraine.svg)](https://github.com/vshymanskyy/StandWithUkraine/blob/main/docs/README.md)
 
@@ -56,7 +56,7 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | RRI | ✅ |
 | TMCH | ✅ |
 
-### Registry Support (44 backends and counting)
+### Registry Support (46 backends and counting)
 
 | Registry | TLDs | Extension | Status | TODO |
 |----------|----------|----------|----------|----------|
@@ -69,6 +69,7 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | CoCCA | all | | ✅ | |
 | CORE/Knipp | all | | ✅ | |
 | DENIC | .de | | ✅ | |
+| DNS Belgium | .be | BE | ✅ | |
 | Domicilium | .im | | ✅ | |
 | DOMREG | .lt | LT | ✅ | |
 | DRS.UA | all | | ✅ | |
@@ -98,6 +99,7 @@ With Namingo EPP you can start small, customize as you go, and adapt it to the s
 | RoTLD | .ro | RO | ✅ | |
 | RyCE | all | | ✅ | |
 | SIDN | all | | ✅ | |
+| SK-NIC | .sk | SK | ✅ | |
 | SWITCH | .ch, .li | | ✅ | |
 | Traficom | .fi | FI | ✅ | |
 | Tucows Registry | all | | ✅ | |
@@ -113,6 +115,9 @@ domain extensions or different command parameters.
 See the [Registry-specific parameters guide](registries.md)
 for supported fields, PHP examples, nameserver formats, DNSSEC options,
 transfer requirements and command limitations for each registry.
+
+- [Belgium (.be) — DNS Belgium](registries.md#be) · Use `BE`. Contacts add `beType`, `lang` and optional `vat`. Domains need `contacts['billing']` and at least one `tech` or `onsite` contact. Use `nsgroup`, `keygroup` or numbered DNSKEY fields (`alg_1`, `pubKey_1`). Transfers accept `fromQuarantine`. Scheduled deletions use `deleteDate` and `overwriteDeleteDate`.
+- [Slovakia (.sk) — SK-NIC](registries.md#sk) · Use `SK`. Contacts add `legalForm` (`PERS` with optional `persIdent` or `CORP` with `corpIdent`), `fax` and `hideFields`. Domains accept `auxContacts` alongside host objects and numbered DS fields. DNSSEC also accepts `maxSigLife`.
 
 ### Integration with billing systems
 

@@ -16,6 +16,7 @@ The last column describes `nss` on domain creation. **Flat** means a list of hos
 
 | Profile | Registry | Fields or behaviour to check | Create nameservers |
 | --- | --- | --- | --- |
+| [`BE`](#be) | [Belgium · DNS Belgium](src/Registries/BeEpp.php) | Contact roles, groups, DNSKEYs and quarantine | Either |
 | [`EE`](#ee) | [Estonia · Internet.ee](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/EeEpp.php) | Identity and supporting document | Records |
 | [`EU`](#eu) | [European Union · EURid](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/EuEpp.php) | Contact category and natural person flag | Records |
 | [`FI`](#fi) | [Finland · Traficom](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/FiEpp.php) | Role, identity and Finnish status | Records |
@@ -37,6 +38,7 @@ The last column describes `nss` on domain creation. **Flat** means a list of hos
 | [`RS`](#rs) | [Serbia · RNIDS / RSreg](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/RsEpp.php) | Identity, privacy, approvals and DNSSEC | Either |
 | [`SE`](#se) | [Sweden and .nu · IIS](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/SeEpp.php) | Organisation and VAT numbers | Flat |
 | [`SI`](#si) | [Slovenia · ARNES](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/SiEpp.php) | Identity type and transfer operations | Either |
+| [`SK`](#sk) | [Slovakia · SK-NIC](src/Registries/SkEpp.php) | Legal form, identifiers and auxiliary contacts | Flat |
 | [`UA`](#ua) | [Ukraine · Hostmaster](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/UaEpp.php) | Delegation and restore support | Flat |
 | [`VRSN`](#vrsn) | [Verisign](https://github.com/getnamingo/epp-client/blob/09cbe8475e668ac99f506f3c663db28d1dd487f0/src/Registries/VrsnEpp.php) | Subproduct selection and contact limits | Flat |
 
@@ -105,9 +107,9 @@ $records = [
 
 Pass one format per list. Flat entries usually produce `hostObj`. Records produce `hostAttr` with optional glue. **Send the complete desired delegation** to `domainUpdateNS()`. A missing server can be removed.
 
-- The generic updater and `FRED`, `IS`, `PL`, `SI`, `UA` and `VRSN` use `domainname` with numbered keys (`ns1`, `ns2`, …) or a non-empty flat `nss` list. Numbered keys take precedence. To remove every server deliberately, supply `removeAllNameservers => true` without names. An unchanged set can return `1000` without an update.
+- The generic updater and `FRED`, `IS`, `PL`, `SI`, `SK`, `UA` and `VRSN` use `domainname` with numbered keys (`ns1`, `ns2`, …) or a non-empty flat `nss` list. Numbered keys take precedence. To remove every server deliberately, supply `removeAllNameservers => true` without names. An unchanged set can return `1000` without an update.
 - `EE`, `EU`, `FI`, `GE`, `HR`, `IT`, `LT` and `LV` use `domainname` and `nss` records for updates. Do not rely on the numbered-key safety check here. Validate the list before sending it, since an empty list may remove existing servers.
-- See [RoTLD](#ro) and [RNIDS](#rs) for their own update rules. On [FRED](#fred), changing a nameserver set is a separate operation.
+- See [DNS Belgium](#be), [RoTLD](#ro) and [RNIDS](#rs) for their own update rules. On [FRED](#fred), changing a nameserver set is a separate operation.
 
 ### DNSSEC, transfers and other commands
 
@@ -141,6 +143,50 @@ For `domainUpdateDNSSEC()`, pass `domainname` and `command`. Use `add` or `rem` 
 ## Registry profiles
 
 Unless a section says otherwise, pass extra keys directly in the method’s parameter array. “Both creates” refers to `domainCreate()` and `domainCreateDNSSEC()`. The [command restrictions](#limits) table lists commands explicitly refused in the drivers.
+
+<a id="be"></a>
+
+### Belgium (.be) — DNS Belgium
+
+Select `EppRegistryFactory::create('BE')`. Use the server assigned to your registrar account and TLS on port `33128`. Change your password through My registrations. The driver declines `newpw` on login. See [DNS Belgium EPP services](https://docs.dnsbelgium.be/be/epp/).
+
+#### Contacts
+
+- `contactCreate()` requires `beType` of `licensee` (registrant), `billing`, `tech` or `onsite`. Create separate contacts for separate roles. The driver sends postal type `loc`. Include `companyname` for billing and technical contacts. Supply `id` in the request and **store the returned `id`** because DNS Belgium assigns the handle.
+- `lang` accepts `en` (default on create), `fr` or `nl`. `vat` is optional. The required create password element is sent empty. `disclose` accepts `0` or `1` and applies to the name, organisation, address, voice and email together.
+- `contactUpdate()` takes `id` plus the fields to change, including `lang`, `vat` and `disclose`. Send the complete name when editing either name component. For an address change supply `address1`, `city`, `postcode` and `country`, plus any other street lines and state to keep. An explicit empty `companyname` sends an empty organisation. Registry policy limits changes to a licensee’s identity. The contact role is fixed.
+- `contactInfo(['contact' => $id])` requests version 2.0. Look for `beType`, `lang`, `vat`, `onhold`, `verification`, `verificationtype`, `verificationurl` and `monitoringStatus` when present. Treat verification links as private.
+
+```php
+// Add these fields to the common contact array, then retain the returned handle.
+$result = $epp->contactCreate(array_replace($contact, [
+    'beType' => 'licensee', 'lang' => 'nl',
+]));
+```
+
+#### Registration and delegation
+
+- Both creates require `registrant`, exactly one `contacts['billing']` and at least one of `contacts['tech']` or `contacts['onsite']`. Each of the latter two accepts a handle or a list of up to five handles. `period` is one year. DNS Belgium disregards the create password and renews domains automatically.
+- Use up to nine inline nameservers in `nss`. Strings and `hostName` records both produce `hostAttr`. Add `ipv4` or `ipv6` only for required glue. `domainUpdateNS()` accepts the full desired list or numbered names. An empty delegation requires `removeAllNameservers => true`. Group links are managed separately.
+- `nsgroup` and `keygroup` accept an existing group name or a list. `domainCreateDNSSEC()` uses **DNSKEY public keys**. Supply `dnssec_records` (1–4, default 1), `alg_1`, `pubKey_1` and further numbered pairs as needed. `flags_1` and `protocol_1` default to the required `257` and `3`. Use plain `domainCreate()` to link a keygroup. A domain cannot combine a keygroup with individual keys.
+
+```php
+$result = $epp->domainCreate([
+    'domainname' => 'example.be', 'registrant' => $licenseeId,
+    'contacts' => ['billing' => $billingId, 'tech' => [$techId, $backupTechId]],
+    'nss' => ['ns1.example.net', 'ns2.example.net'],
+]);
+```
+
+#### Other commands
+
+- `domainCheck()` uses the ordinary check by default. `checkV2 => true` requests additional `availableDate` or `status` data under each result and has a lower registry rate limit. `domainInfo()` requests version 2.0 and can return `nsgroup`, `keygroup`, `keyData`, `reseller`, `quarantined`, `onhold`, `deletionDate`, `availableDate` and `nameserversOverridden`.
+- `domainUpdateContact()` accepts `billing`, `tech`, `onsite` or `registrant` as `contacttype`. Use `new_contactid` to add, `old_contactid` to remove, or both to replace a role. A registrant change uses `new_contactid` and is subject to registry restrictions. For an ownership transfer use `domainTransfer()`. The only writable lock is `clientTransferProhibited`.
+- `domainUpdateExtension()` accepts `domainname` and `add` or `rem` maps containing `nsgroup` or `keygroup`. To link, change or remove a reseller, pass `resellerAction` of `add`, `chg` or `rem`. Supply `reseller` for `add` and `chg`.
+- `domainUpdateDNSSEC()` uses `command` of `add`, `rem` or `addrem`. The last removes DNSKEY 1 and adds DNSKEY 2. Include group changes in the same call to switch between keys and a keygroup.
+- `domainRequestAuthCode()` takes `domainname` and optional `url`. **This sends a message to the registrant.** `domainTransfer()` accepts `op => 'request'`, `authInfoPw`, `registrant` (a new handle or `#AUTO#`), the contact roles above and optional `nss`, `nsgroup`, `keygroup` or numbered public keys. Set `fromQuarantine => true` for a transfer out of quarantine. If supplied, `years` must be 1.
+- `domainDelete()` without `deleteDate` requests immediate deletion. To schedule, supply a future UTC timestamp such as `2035-09-10T12:00:00Z`. Set `overwriteDeleteDate => true` to reschedule. `domainUndelete()` cancels a scheduled deletion. `domainRestore()` reactivates a quarantined domain. Both take `domainname`.
+- `pollReq()` exposes registry details under `event` when present. Group and reseller object administration is separate from linking existing objects to a domain.
 
 <a id="ee"></a>
 
@@ -392,6 +438,34 @@ $result = $epp->domainCreate([
 
 `contactCreate()` adds `nin_type`. Unlike Croatia, there is no separate `nin` input in this method. The update has no `nin_type` field. Use `op` of `request` or `query` for `domainTransfer()`. Both creates accept either nameserver format, while the updater uses numbered keys or a flat list.
 
+<a id="sk"></a>
+
+### Slovakia (.sk) — SK-NIC
+
+Select `EppRegistryFactory::create('SK')`. Use TLS on port `700` with `epp.ote.sk-nic.sk` for testing or `epp.sk-nic.sk` for production. See [SK-NIC EPP documentation](https://sk-nic.sk/en/epp-documentation/).
+
+- `contactCreate()` requires `legalForm` and the usual postal fields, `fullphonenumber`, `email` and `authInfoPw`. For `PERS`, supply `firstname` and `lastname`. The optional `persIdent` is the date of birth in `YYYY-MM-DD` form. For `CORP` (including self-employed entrepreneurs), supply `companyname` as the legal name and `corpIdent` as the IČO or equivalent foreign registration number. Pass identifiers as strings to preserve leading zeroes.
+- `contactInfo()` returns `legalForm`, `corpIdent` or `persIdent` when available. Identification is a create extension. `contactUpdate()` rejects changes to `corpIdent` and `persIdent`. For a corporate name update pass `legalForm => 'CORP'` and `companyname`. The hint determines how the name is formatted and cannot change the legal form. Supply the entire address block for an address change.
+- On contact create or update, optional `fax` sets the fax number. `hideFields` is a list of `voice`, `fax` and/or `email` to withhold using disclosure flag `0`. Omit it to leave disclosure untouched on update. An explicit empty list sends the visibility reset described in the registry FAQ.
+- Both domain creates use `registrant`, a role-to-handle `contacts` map, `authInfoPw`, optional `period` of 1–10 years and a flat list of existing host objects in `nss`. Use `hostCreate()` and `hostUpdate()` for glue. `domainUpdateNS()` uses the common numbered or flat list format.
+- Optional `auxContacts` maps a registry-defined role to one handle or a list. For a separate delivery address, first create another contact. SK-NIC’s [example](https://sk-nic.sk/en/epp-documentation/) spells the role `delivery adress`. `domainUpdateExtension()` takes `domainname` and `rem` and/or `add` maps in that same format. `domainInfo()` returns lists under `auxContacts` by role.
+- `domainCreateDNSSEC()` uses the common numbered DS fields and `dnssec_records` (default 1). `domainUpdateDNSSEC()` accepts `add`, `rem`, `addrem`, `removeAll` and `replace`. The last removes all DS records and adds record 1. Both DNSSEC methods accept `maxSigLife` in seconds. SK-NIC documents that this value has no effect on its signing policy.
+- `domainTransfer()` supports `request`, `cancel`, `approve` and `reject`. A request requires `authInfoPw` and accepts optional `years` of 1–10. A pending transfer may return `1001` without transfer data. Check `domainInfo()['rgpStatus']` for `redemptionPeriod`. `domainRestore()` sends the RGP request. No separate restore report is needed.
+
+```php
+$result = $epp->contactCreate(array_replace($contact, [
+    'legalForm' => 'CORP', 'companyname' => $legalName, 'corpIdent' => $ico,
+    'type' => 'loc', 'hideFields' => ['voice', 'email'],
+]));
+
+// On an existing domain, replace the delivery contact.
+$result = $epp->domainUpdateExtension([
+    'domainname' => 'example.sk',
+    'rem' => ['delivery adress' => $oldContact],
+    'add' => ['delivery adress' => $newContact],
+]);
+```
+
 <a id="ua"></a>
 
 ### Ukraine (.ua) — Hostmaster
@@ -419,10 +493,11 @@ For DENIC’s .de RRI service, use [`Pinga\Tembo\RRIClient`](https://github.com/
 
 ## Command restrictions by driver
 
-All 23 dedicated profiles explicitly decline `domainCheckFee()`, `domainCheckClaims()`, `domainCreateClaims()` and `domainCreateSunrise()`. The table lists **additional** command refusals. “Five host commands” means `hostCheck()`, `hostInfo()`, `hostCreate()`, `hostUpdate()` and `hostDelete()`. Operation-specific limits such as request-only transfers appear in the profiles above.
+All 25 dedicated profiles explicitly decline `domainCheckFee()`, `domainCheckClaims()`, `domainCreateClaims()` and `domainCreateSunrise()`. The table lists **additional** command refusals. “Five host commands” means `hostCheck()`, `hostInfo()`, `hostCreate()`, `hostUpdate()` and `hostDelete()`. Operation-specific limits such as request-only transfers appear in the profiles above.
 
 | Profiles | Additional commands declined by the driver |
 | --- | --- |
+| [`BE`](#be) | Five host commands, `hostUpdateStatus()`, `contactCheck()`, `contactUpdateAuthinfo()`, `contactUpdateStatus()`, `contactTransfer()`, `domainUpdateAuthinfo()`, `domainRenew()`, `domainReport()` |
 | [`EE`](#ee), [`FI`](#fi) | `domainRestore()`, `domainReport()` |
 | [`EU`](#eu) | Five host commands, `contactCheck()`, `domainRestore()`, `domainReport()` |
 | [`FR`](#fr), [`HK`](#hk), [`MX`](#mx), [`PL`](#pl), [`PT`](#pt), [`SE`](#se) | No further explicit refusals identified |
@@ -438,6 +513,7 @@ All 23 dedicated profiles explicitly decline `domainCheckFee()`, `domainCheckCla
 | [`RO`](#ro) | `domainUpdateContact()`, `domainRestore()`, `domainReport()` |
 | [`RS`](#rs) | `contactTransfer()`, `domainRestore()`, `domainReport()` |
 | [`SI`](#si) | `hostUpdateStatus()`, `contactUpdateStatus()`, `contactTransfer()`, `domainReport()` |
+| [`SK`](#sk) | `contactUpdateStatus()`, `contactTransfer()`, `domainReport()` |
 | [`UA`](#ua) | `domainReport()` |
 | [`VRSN`](#vrsn) | `contactCheck()`, `contactInfo()`, `contactCreate()`, `contactUpdate()`, `contactDelete()`, `domainUpdateContact()` |
 
