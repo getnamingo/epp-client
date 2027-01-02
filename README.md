@@ -116,9 +116,6 @@ See the [Registry-specific parameters guide](registries.md)
 for supported fields, PHP examples, nameserver formats, DNSSEC options,
 transfer requirements and command limitations for each registry.
 
-- [Belgium (.be) — DNS Belgium](registries.md#be) · Use `BE`. Contacts add `beType`, `lang` and optional `vat`. Domains need `contacts['billing']` and at least one `tech` or `onsite` contact. Use `nsgroup`, `keygroup` or numbered DNSKEY fields (`alg_1`, `pubKey_1`). Transfers accept `fromQuarantine`. Scheduled deletions use `deleteDate` and `overwriteDeleteDate`.
-- [Slovakia (.sk) — SK-NIC](registries.md#sk) · Use `SK`. Contacts add `legalForm` (`PERS` with optional `persIdent` or `CORP` with `corpIdent`), `fax` and `hideFields`. Domains accept `auxContacts` alongside host objects and numbered DS fields. DNSSEC also accepts `maxSigLife`.
-
 ### Integration with billing systems
 
 Would you like to see any registry added as a WHMCS/FOSSBilling/PNLCS/Blesta module? Or an EPP module for any other billing system? Simply create an [issue](https://github.com/getnamingo/epp-client/issues) in this project and let us know.
