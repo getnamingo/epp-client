@@ -112,7 +112,7 @@ foreach ($codes[1] as $code) {
         check(false, "factory backend {$code} implements EppRegistryInterface");
     }
 }
-check(count($codes[1]) === 23 && count(array_unique($classes)) === 23, 'factory creates 23 distinct backends');
+check(count($codes[1]) === 25 && count(array_unique($classes)) === 25, 'factory creates 25 distinct backends');
 check(EppRegistryFactory::create('NOPE') instanceof GenericEpp, 'factory falls back to GenericEpp');
 check(EppRegistryFactory::create('EU') instanceof Pinga\Tembo\Registries\EuEpp, 'factory maps EU to EuEpp');
 
@@ -389,6 +389,183 @@ check(($info['isLegalEntity'] ?? false) && ($info['vatNo'] ?? '') === '123', 'RS
 $rsReply->body = '';
 check(($rsReply->domainTransfer(['domainname' => 'example.rs', 'op' => 'cancel'])['code'] ?? null) === 1000,
     'RS cancellation accepts a result without trnData');
+
+// --- DNS Belgium and SK-NIC ------------------------------------------------
+$contactNs = 'urn:ietf:params:xml:ns:contact-1.0';
+$beNs = 'http://www.dns.be/xml/epp/dnsbe-1.0';
+$identNs = 'http://www.sk-nic.sk/xml/epp/sk-contact-ident-0.2';
+$auxNs = 'urn:ietf:params:xml:ns:auxcontact-0.1';
+$lastCommand = static function (): SimpleXMLElement {
+    $requests = FakeRegistryStream::$requests;
+    return simplexml_load_string(end($requests))->command;
+};
+$person = ['id' => 'XA-001', 'firstname' => 'Jean', 'lastname' => 'Test', 'address1' => 'Rue A & B',
+    'city' => 'Bruxelles', 'postcode' => '1000', 'country' => 'BE', 'fullphonenumber' => '+32.21234567',
+    'email' => 'test@example.net', 'authInfoPw' => 'A<&$1b'];
+$be = EppRegistryFactory::create('BE');
+check($be instanceof Pinga\Tembo\Registries\BeEpp, 'factory maps BE');
+setProperty($be, 'resource', FakeRegistryStream::open());
+$be->login(['clID' => 'test', 'pw' => 'test']);
+$svcs = $lastCommand()->login->svcs;
+check(count($svcs->objURI) === 2 && (string)$svcs->svcExtension->extURI === $beNs, 'BE login omits hosts');
+$created = $be->contactCreate($person + ['beType' => 'licensee', 'lang' => 'fr', 'vat' => 'A&B']);
+$cmd = $lastCommand();
+$postal = $cmd->create->children($contactNs)->create->postalInfo;
+$fields = $cmd->extension->children($beNs)->ext->create->contact;
+check(isset($created['id']) && (string)$postal->attributes()->type === 'loc' && (string)$fields->type === 'licensee'
+    && (string)$fields->lang === 'fr' && (string)$fields->vat === 'A&B', 'BE contact role, language and VAT');
+$be->contactUpdate(['id' => 'c1', 'lang' => 'nl', 'companyname' => '']);
+$cmd = $lastCommand();
+check(isset($cmd->update->children($contactNs)->update->chg->postalInfo->org)
+    && (string)$cmd->extension->children($beNs)->ext->update->contact->chg->lang === 'nl', 'BE clears org and changes language');
+$domain = ['domainname' => 'example.be', 'registrant' => 'c1',
+    'contacts' => ['billing' => 'c2', 'tech' => ['c3', 'c4'], 'onsite' => 'c5'],
+    'nss' => ['ns1.example.net', ['hostName' => 'ns.example.be', 'ipv6' => '2001:db8::1']], 'nsgroup' => 'group1'];
+$key = ['alg_1' => 13, 'pubKey_1' => 'AQID'];
+$be->domainCreateDNSSEC($domain + $key);
+$cmd = $lastCommand();
+$create = $cmd->create->children($domainNs)->create;
+check(count($create->ns->hostAttr) === 2 && count($create->contact) === 4 && isset($create->authInfo->pw)
+    && (string)$create->ns->hostAttr[1]->hostAddr === '2001:db8::1', 'BE only sends host attributes and supports multiple tech contacts');
+check(count($cmd->extension) === 1 && (string)$cmd->extension->children($beNs)->ext->create->domain->nsgroup === 'group1'
+    && (int)$cmd->extension->children($secNs)->create->keyData->flags === 257, 'BE group and DNSKEY share the extension');
+$before = count(FakeRegistryStream::$requests);
+check(isset($be->contactCreate($person + ['beType' => 'tech'])['error'])
+    && isset($be->domainCreate(['contacts' => ['tech' => 'c2']] + $domain)['error'])
+    && isset($be->domainCreateDNSSEC($domain + $key + ['keygroup' => 'keys'])['error'])
+    && isset($be->domainUpdateNS(['domainname' => 'example.be', 'nss' => []])['error'])
+    && isset($be->domainDelete(['domainname' => 'example.be', 'deleteDate' => ''])['error'])
+    && count(FakeRegistryStream::$requests) === $before, 'BE rejects invalid contacts, mixed keys, implicit removals and empty dates locally');
+$be->domainTransfer(['op' => 'request', 'registrant' => '#AUTO#', 'authInfoPw' => 'A&B', 'fromQuarantine' => true] + $domain);
+$cmd = $lastCommand();
+$xfer = $cmd->extension->children($beNs)->ext->transfer;
+check((string)$xfer->domain->registrant === '#AUTO#' && (string)$xfer->fromQuarantine === 'true'
+    && (string)$xfer->domain->ns->children($domainNs)->hostAttr->hostName === 'ns1.example.net'
+    && (string)$cmd->transfer->children($domainNs)->transfer->authInfo->pw === 'A&B', 'BE transfer namespaces and quarantine flag');
+$be->domainUpdateDNSSEC(['domainname' => 'example.be', 'command' => 'addrem', 'alg_2' => 13, 'pubKey_2' => 'BAUG'] + $key);
+$update = $lastCommand()->extension->children($secNs)->update;
+check((string)$update->rem->keyData->pubKey === 'AQID' && (string)$update->add->keyData->pubKey === 'BAUG', 'BE DNSKEY rollover');
+$be->domainUpdateExtension(['domainname' => 'example.be', 'add' => ['keygroup' => 'keys'], 'rem' => ['nsgroup' => 'old']]);
+$changes = $lastCommand()->extension->children($beNs)->ext->update->domain;
+check((string)$changes->add->keygroup === 'keys' && (string)$changes->rem->nsgroup === 'old', 'BE changes group links');
+$be->domainRestore($domain);
+check(isset($lastCommand()->reactivate->children($domainNs)->reactivate), 'BE restores by reactivation');
+$be->domainUndelete($domain);
+check(isset($lastCommand()->undelete->children($domainNs)->undelete), 'BE undelete is a separate operation');
+$beReply = new class extends Pinga\Tembo\Registries\BeEpp {
+    public string $body = '';
+    public string $requestXml = '';
+    public function writeRequest($xml) {
+        $this->requestXml = $xml;
+        return simplexml_load_string(fakeResult(1000, 'OK', $this->body));
+    }
+};
+setProperty($beReply, 'isLoggedIn', true);
+$url = 'https://example.net/?a=1&b=2';
+$beReply->domainRequestAuthCode($domain + ['url' => $url]);
+$xml = simplexml_load_string($beReply->requestXml);
+check(!isset($xml->command) && (string)$xml->extension->children($beNs)->ext->command->requestAuthCode->url === $url,
+    'BE auth code request uses an extension command');
+$beReply->body = '<resData><d:infData xmlns:d="' . $domainNs . '"><d:name>example.be</d:name><d:ns>'
+    . '<d:hostAttr><d:hostName>ns1.example.net</d:hostName></d:hostAttr></d:ns></d:infData></resData>'
+    . '<extension><b:ext xmlns:b="' . $beNs . '"><b:infData><b:domain><b:quarantined>false</b:quarantined>'
+    . '<b:nsgroup>group1</b:nsgroup></b:domain></b:infData></b:ext></extension>';
+$info = $beReply->domainInfo($domain);
+check(($info['quarantined'] ?? null) === false && ($info['nsgroup'][0] ?? '') === 'group1'
+    && ($info['ns'][1] ?? '') === 'ns1.example.net', 'BE reads groups, nameservers and quarantine state');
+$beReply->domainUpdateNS(['domainname' => 'example.be', 'nss' => ['ns2.example.net']]);
+$nsUpdate = simplexml_load_string($beReply->requestXml)->command->update->children($domainNs)->update;
+check((string)$nsUpdate->add->ns->hostAttr->hostName === 'ns2.example.net'
+    && (string)$nsUpdate->rem->ns->hostAttr->hostName === 'ns1.example.net', 'BE changes inline hosts only');
+$beReply->body = '<resData><d:chkData xmlns:d="' . $domainNs . '"><d:cd><d:name avail="false">example.be</d:name></d:cd>'
+    . '</d:chkData></resData><extension><b:ext xmlns:b="' . $beNs . '"><b:chkData><b:domain><b:cd><b:name>example.be</b:name>'
+    . '<b:status s="serverTransferProhibited"/></b:cd></b:domain></b:chkData></b:ext></extension>';
+$checked = $beReply->domainCheck(['domains' => ['example.be'], 'checkV2' => true]);
+check(($checked['domains'][0]['status'][0] ?? '') === 'serverTransferProhibited'
+    && str_contains($beReply->requestXml, 'version="2.0"'), 'BE check v2 matches extra data by domain');
+
+$sk = EppRegistryFactory::create('SK');
+check($sk instanceof Pinga\Tembo\Registries\SkEpp, 'factory maps SK');
+setProperty($sk, 'resource', FakeRegistryStream::open());
+$sk->login(['clID' => 'test', 'pw' => 'test']);
+check((string)$lastCommand()->login->svcs->svcExtension->extURI === $identNs, 'SK login advertises contact identification');
+$sk->contactCreate($person + ['legalForm' => 'PERS', 'persIdent' => '2000-02-29']);
+$identity = $lastCommand()->extension->children($identNs)->create;
+check((string)$identity->legalForm === 'PERS' && (string)$identity->identValue->persIdent === '2000-02-29', 'SK personal identification');
+$sk->contactCreate($person + ['legalForm' => 'PERS']);
+check(!isset($lastCommand()->extension->children($identNs)->create->identValue), 'SK birth date is optional');
+$sk->contactCreate($person + ['legalForm' => 'CORP', 'companyname' => 'A & B', 'corpIdent' => '00123']);
+$cmd = $lastCommand();
+check((string)$cmd->extension->children($identNs)->create->identValue->corpIdent === '00123'
+    && (string)$cmd->create->children($contactNs)->create->postalInfo->name === 'A & B', 'SK legal name and company identifier');
+$before = count(FakeRegistryStream::$requests);
+check(isset($sk->contactCreate($person + ['legalForm' => 'PERS', 'persIdent' => '2001-02-29'])['error'])
+    && isset($sk->contactCreate($person + ['legalForm' => 'CORP', 'companyname' => 'Example'])['error'])
+    && isset($sk->contactUpdate(['id' => 'X-1', 'corpIdent' => '00123'])['error'])
+    && count(FakeRegistryStream::$requests) === $before, 'SK rejects invalid dates, missing corporate IDs and identity updates locally');
+$sk->contactUpdate(['id' => 'X-1', 'hideFields' => ['voice', 'email'], 'fax' => '']);
+$chg = $lastCommand()->update->children($contactNs)->update->chg;
+check((string)$chg->disclose->attributes()->flag === '0' && isset($chg->disclose->voice, $chg->fax), 'SK contact disclosure and explicit fax clear');
+$skDomain = ['domainname' => 'example.sk', 'registrant' => 'X-1', 'contacts' => ['tech' => 'X-2'],
+    'nss' => ['ns1.example.net'], 'authInfoPw' => 'ab&c', 'auxContacts' => ['delivery adress' => 'X-3']];
+$sk->domainCreateDNSSEC($skDomain + ['keyTag_1' => 42, 'alg_1' => 13, 'digestType_1' => 2, 'digest_1' => str_repeat('AB', 32)]);
+$cmd = $lastCommand();
+check((string)$cmd->create->children($domainNs)->create->ns->hostObj === 'ns1.example.net'
+    && count($cmd->extension) === 1 && (string)$cmd->extension->children($auxNs)->create->contact === 'X-3'
+    && (int)$cmd->extension->children($secNs)->create->dsData->keyTag === 42, 'SK host objects, auxiliary contact and DS');
+$sk->domainUpdateDNSSEC(['domainname' => 'example.sk', 'command' => 'addrem', 'maxSigLife' => 604800,
+    'keyTag_1' => 42, 'alg_1' => 13, 'digestType_1' => 2, 'digest_1' => str_repeat('AB', 32),
+    'keyTag_2' => 43, 'alg_2' => 13, 'digestType_2' => 2, 'digest_2' => str_repeat('CD', 32)]);
+$rollover = $lastCommand()->extension->children($secNs)->update;
+check((int)$rollover->rem->dsData->keyTag === 42 && (int)$rollover->add->dsData->keyTag === 43
+    && (int)$rollover->chg->maxSigLife === 604800, 'SK DS rollover and signature lifetime');
+$sk->contactUpdate(['id' => 'X-1', 'legalForm' => 'CORP', 'companyname' => 'Updated & Co']);
+$cmd = $lastCommand();
+check((string)$cmd->update->children($contactNs)->update->chg->postalInfo->name === 'Updated & Co'
+    && !isset($cmd->extension), 'SK corporate update changes the postal name without re-sending identification');
+$sk->domainUpdateExtension(['domainname' => 'example.sk', 'rem' => ['delivery adress' => 'X-3'], 'add' => ['delivery adress' => 'X-4']]);
+$aux = $lastCommand()->extension->children($auxNs)->update;
+check((string)$aux->rem->contact === 'X-3' && (string)$aux->add->contact === 'X-4', 'SK updates auxiliary contacts');
+$skReply = new class extends Pinga\Tembo\Registries\SkEpp {
+    public string $body = '';
+    public function writeRequest($xml) { return simplexml_load_string(fakeResult($this->body === '' ? 1001 : 1000, 'OK', $this->body)); }
+};
+setProperty($skReply, 'isLoggedIn', true);
+check(($skReply->domainTransfer(['op' => 'request'] + $skDomain)['code'] ?? null) === 1001, 'SK accepts pending transfers without trnData');
+$skReply->body = '<resData><c:infData xmlns:c="' . $contactNs . '"><c:id>X-1</c:id></c:infData></resData>'
+    . '<extension><x:infData xmlns:x="' . $identNs . '"><x:legalForm>CORP</x:legalForm>'
+    . '<x:identValue><x:corpIdent>00123</x:corpIdent></x:identValue></x:infData></extension>';
+$info = $skReply->contactInfo(['contact' => 'X-1']);
+check(($info['legalForm'] ?? '') === 'CORP' && ($info['corpIdent'] ?? '') === '00123', 'SK reads identity details');
+$skReply->body = '<resData><d:infData xmlns:d="' . $domainNs . '"><d:name>example.sk</d:name></d:infData></resData>'
+    . '<extension><r:infData xmlns:r="urn:ietf:params:xml:ns:rgp-1.0"><r:rgpStatus s="redemptionPeriod"/></r:infData>'
+    . '<a:infData xmlns:a="' . $auxNs . '"><a:contact type="delivery adress">X-3</a:contact></a:infData></extension>';
+$info = $skReply->domainInfo($skDomain);
+check(($info['rgpStatus'][0] ?? '') === 'redemptionPeriod' && ($info['auxContacts']['delivery adress'][0] ?? '') === 'X-3',
+    'SK reads RGP and auxiliary contacts');
+
+$logger = new MemoryLogger();
+$sk->setLogger($logger);
+$sk->contactCreate($person + ['legalForm' => 'PERS', 'persIdent' => '1990-03-04']);
+check(str_contains(implode('', $logger->lines), 'SK-NIC contact XML withheld')
+    && !str_contains(implode('', $logger->lines), '1990-03-04'), 'SK withholds identity XML in logs');
+$be->setLogger($logger);
+$be->contactCreate($person + ['beType' => 'licensee', 'vat' => 'BE-PRIVATE']);
+check(str_contains(implode('', $logger->lines), 'DNS Belgium contact XML withheld')
+    && !str_contains(implode('', $logger->lines), 'BE-PRIVATE'), 'BE withholds VAT in logs');
+$be->domainDelete(['domainname' => 'example.be', 'deleteDate' => '2099-01-01T12:00:00Z', 'overwriteDeleteDate' => true]);
+$scheduled = $lastCommand()->extension->children($beNs)->ext->delete->domain;
+check((string)$scheduled->overwriteDeleteDate === 'true' && (string)$scheduled->deleteDate === '2099-01-01T12:00:00Z',
+    'BE reschedules a future deletion explicitly');
+$beReply->body = '<resData><c:infData xmlns:c="' . $contactNs . '"><c:id>c1</c:id></c:infData></resData>'
+    . '<extension><b:ext xmlns:b="' . $beNs . '"><b:infData><b:contact><b:type>licensee</b:type><b:lang>fr</b:lang>'
+    . '<b:verification>pending</b:verification></b:contact></b:infData></b:ext></extension>';
+$info = $beReply->contactInfo(['contact' => 'c1']);
+check(($info['beType'] ?? '') === 'licensee' && ($info['verification'] ?? '') === 'pending', 'BE reads contact role and verification');
+$beReply->body = '<msgQ count="1" id="123"><msg>Update</msg></msgQ><resData><b:pollRes xmlns:b="' . $beNs . '">'
+    . '<b:contact>c1</b:contact><b:action>READY</b:action></b:pollRes></resData>';
+$poll = $beReply->pollReq();
+check(($poll['last_id'] ?? 0) === 123 && ($poll['event']['action'] ?? '') === 'READY', 'BE poll includes registry events');
 
 exit($failures === 0 ? 0 : 1);
 }

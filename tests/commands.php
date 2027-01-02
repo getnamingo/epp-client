@@ -124,6 +124,10 @@ $params = [
 $hostAttr = ['nss' => [['hostName' => 'ns1.example.test', 'ipv4' => '192.0.2.1', 'ipv6' => '2001:db8::1'],
     ['hostName' => 'ns2.example.test']]];
 $overrides = [
+    'BeEpp' => ['contacts' => ['billing' => 'C-2', 'tech' => 'C-3'], 'contacttype' => 'tech',
+        'beType' => 'licensee', 'lang' => 'nl', 'status' => 'clientTransferProhibited',
+        'pubKey_1' => 'AQID', 'pubKey_2' => 'BAUG'],
+    'SkEpp::contactCreate' => ['legalForm' => 'CORP', 'corpIdent' => '12345678'],
     'EeEpp' => $hostAttr, 'EuEpp' => $hostAttr, 'FiEpp' => $hostAttr, 'GeEpp' => $hostAttr,
     'HrEpp' => $hostAttr, 'ItEpp' => $hostAttr, 'LvEpp' => $hostAttr,
     'NoEpp' => ['no_contype' => 'organization'],

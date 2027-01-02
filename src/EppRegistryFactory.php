@@ -21,6 +21,7 @@
 
 namespace Pinga\Tembo;
 
+use Pinga\Tembo\Registries\BeEpp;
 use Pinga\Tembo\Registries\EeEpp;
 use Pinga\Tembo\Registries\EuEpp;
 use Pinga\Tembo\Registries\FiEpp;
@@ -43,6 +44,7 @@ use Pinga\Tembo\Registries\RoEpp;
 use Pinga\Tembo\Registries\RsEpp;
 use Pinga\Tembo\Registries\SeEpp;
 use Pinga\Tembo\Registries\SiEpp;
+use Pinga\Tembo\Registries\SkEpp;
 use Pinga\Tembo\Registries\UaEpp;
 use Pinga\Tembo\Registries\VrsnEpp;
 
@@ -51,6 +53,9 @@ class EppRegistryFactory
     public static function create($registry)
     {
         switch ($registry) {
+            case 'BE':
+                return new BeEpp();
+                break;
             case 'EE':
                 return new EeEpp();
                 break;
@@ -113,6 +118,9 @@ class EppRegistryFactory
                 break;
             case 'SI':
                 return new SiEpp();
+                break;
+            case 'SK':
+                return new SkEpp();
                 break;
             case 'UA':
                 return new UaEpp();
