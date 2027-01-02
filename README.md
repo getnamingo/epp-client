@@ -157,8 +157,10 @@ Clone the client and install dependencies:
 ```bash
 git clone https://github.com/getnamingo/epp-client
 cd epp-client
-composer update
+composer install --no-dev --optimize-autoloader
 ```
+
+For development and integration testing, run `composer install` without `--no-dev`.
 
 #### 2.2 Install in existing project (Composer)
 
