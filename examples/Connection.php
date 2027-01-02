@@ -102,6 +102,7 @@ function connectEpp(?string $registry = null) {
             'urn:ietf:params:xml:ns:domain-1.0',
             'urn:ietf:params:xml:ns:contact-1.0',
             'urn:ietf:params:xml:ns:host-1.0',
+            // 'urn:ietf:params:xml:ns:epp:balance-0.4', // Uncomment for BalanceInfo.php if supported.
         ],
 
         // Per-registry login extensions for the generic registry profile

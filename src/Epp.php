@@ -3620,6 +3620,52 @@ abstract class Epp implements EppRegistryInterface
         return $return;
     }
 
+    /** EPP Balance 0.4. Keep amounts as decimal strings. */
+    public function balanceInfo()
+    {
+        if (!$this->isLoggedIn) {
+            return ['code' => 2002, 'msg' => 'Command use error'];
+        }
+
+        $ns = 'urn:ietf:params:xml:ns:epp:balance-0.4';
+        $clTRID = htmlspecialchars($this->prefix . '-balance-info-' . str_replace('.', '', (string)microtime(true)), ENT_XML1, 'UTF-8');
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<epp xmlns="urn:ietf:params:xml:ns:epp-1.0"><command><info>'
+            . '<balance:info xmlns:balance="' . $ns . '"/>'
+            . '</info><clTRID>' . $clTRID . '</clTRID></command></epp>';
+
+        try {
+            $r = $this->writeRequest($xml)->response;
+            $data = $r->resData->children($ns)->infData ?? null;
+            if (!isset($data->balance)) {
+                throw new EppException('Missing balance information.');
+            }
+
+            $balances = [];
+            foreach ($data->balance as $account) {
+                $row = [];
+                if (isset($account->attributes()->name)) {
+                    $row['name'] = (string)$account->attributes()->name;
+                }
+                foreach (['currency', 'balanceAvailable', 'creditLine', 'cashBalance'] as $field) {
+                    $row[$field] = trim((string)$account->$field);
+                    if ($row[$field] === '') {
+                        throw new EppException("Missing balance field: $field.");
+                    }
+                }
+                $row['balance'] = $row['cashBalance'];
+                $row['executionLimit'] = isset($account->executionLimit) ? trim((string)$account->executionLimit) : null;
+                $row['notificationThreshold'] = isset($account->notificationThreshold) ? trim((string)$account->notificationThreshold) : null;
+                $balances[] = $row;
+            }
+
+            $result = ['code' => (int)$r->result['code'], 'msg' => (string)$r->result->msg];
+            return $result + (count($balances) === 1 ? $balances[0] : ['balances' => $balances]);
+        } catch (\Exception $e) {
+            return $this->errorFields($e);
+        }
+    }
+
     /**
      * pollReq
      */
